@@ -22,6 +22,15 @@
     background: linear-gradient(120deg, #12324f, #1d5a52, #3a2a63, #12324f); background-size: 300% 300%; animation: drift 18s ease infinite; }
   .placeholder div { background: rgba(0,0,0,.4); padding: 14px 22px; border-radius: 10px; }
   .placeholder small { display: block; color: var(--muted); margin-top: 4px; }
+  /* Billboard signage / Tabela */
+  .slide { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 6vw;
+    background: linear-gradient(135deg, #0f2a44, #18453b); transition: opacity .6s ease; }
+  .slide h1 { font-size: clamp(28px, 6vw, 80px); margin: 0 0 2vh; }
+  .slide p { font-size: clamp(18px, 3vw, 40px); margin: 0; color: #cfe3f5; }
+  #warning .ticker { margin-top: 18px; font-size: clamp(14px, 2vw, 22px); opacity: .9; white-space: nowrap; overflow: hidden; }
+  #warning .ticker span { display: inline-block; padding-left: 100%; animation: ticker 22s linear infinite; }
+  @keyframes ticker { to { transform: translateX(-100%); } }
+  @media (prefers-reduced-motion: reduce) { #warning .ticker span { animation: none; padding-left: 0; } }
   @keyframes drift { 0% { background-position: 0 50%; } 50% { background-position: 100% 50%; } 100% { background-position: 0 50%; } }
   @media (prefers-reduced-motion: reduce) { .placeholder { animation: none; } }
   /* Warning */
@@ -37,7 +46,8 @@
 <body>
 <form id="setup" autocomplete="off">
   <h1>Receiver client</h1>
-  <p>Paste the receiver token issued on Computer 2 for this TV, radio or phone. Pressing the button also allows this page to play sound.</p>
+  <p>Paste the receiver token issued on Computer 2 for this billboard, TV or radio. Pressing the button also allows this page to play sound.</p>
+  <p lang="tr">Bu tabela, TV veya radyo için Bilgisayar 2'de üretilen alıcı belirtecini yapıştırın. Düğme sayfanın ses çalmasına da izin verir.</p>
   <input id="token" type="password" placeholder="Receiver token" required aria-label="Receiver token">
   <button>Connect and enable media</button>
   <p id="setup-error" role="alert" style="color:#ff8a80"></p>
@@ -51,17 +61,20 @@
     <h2 id="w-headline"></h2>
     <p id="w-instruction"></p>
     <div class="meta" id="w-meta"></div>
+    <div class="ticker" id="w-ticker" hidden><span id="w-ticker-text"></span></div>
   </div>
 </div>
 
 <script>
 "use strict";
-// Receiver client for the simulated TV, radio and (interim) phone-app channels.
-// It only ever holds its own receiver token: no operator session, no keys.
+// [EN] Receiver client for the software billboard, simulated TV and simulated radio.
+//      It only ever holds its own receiver token: no operator session, no keys.
+// [TR] Yazılım tabelası, simüle TV ve simüle radyo için alıcı istemcisi.
+//      Yalnızca kendi alıcı belirtecini tutar: operatör oturumu veya anahtar yok.
 const $ = (id) => document.getElementById(id);
 const MEDIA = { programmeVideo: "media/programme.mp4", programmeAudio: "media/programme.mp3", announcement: "media/announcement.mp3" };
 let token = sessionStorage.getItem("receiver_token") || "";
-let socket = null, retry = 0, kind = null, clockOffset = 0, shown = null, expiryTimer = null;
+let socket = null, retry = 0, kind = null, clockOffset = 0, shown = null, expiryTimer = null, display = null, slideTimer = null;
 let audioCtx = null, programme = null, announcement = null, toneTimer = null;
 
 $("setup").addEventListener("submit", (event) => {
@@ -106,6 +119,7 @@ function handle(message) {
   if (message.type === "hello") {
     retry = 0;
     kind = message.kind;
+    display = message.display || null;
     clockOffset = Date.parse(message.server_time) - Date.now();
     setStatus(`${message.receiver_id} · simulated cell ${message.cell_id}`, true);
     document.title = `${message.receiver_id} receiver`;
@@ -129,7 +143,12 @@ function show(event) {
   $("w-headline").textContent = c.headline;
   $("w-instruction").textContent = c.instruction;
   $("w-meta").textContent = `${c.event} · ${c.area_description} · Ref ${c.identifier} · valid until ${event.expires_at.slice(11, 16)} UTC`;
-  $("warning").className = kind === "tv" ? "" : "full"; // TV keeps the programme visible under an overlay
+  // [EN] TV keeps the programme visible under an overlay; billboard and radio go full screen.
+  // [TR] TV programı bindirmenin altında görünür kalır; tabela ve radyo tam ekran olur.
+  $("warning").className = kind === "tv" ? "" : "full";
+  const ticker = kind === "billboard" && (c.description || "").trim();
+  $("w-ticker").hidden = !ticker;
+  $("w-ticker-text").textContent = ticker || "";
   document.body.classList.add("alerting");
   if (!already) interruptAudio();
   clearTimeout(expiryTimer);
@@ -162,7 +181,8 @@ function receipt(eventId, type) {
 // ---- normal programme and announcement -------------------------------------
 function buildNormal() {
   const normal = $("normal");
-  const label = { tv: "Normal programme", radio: "Radio programme on air", phone: "No active warning" }[kind] || "Idle";
+  if (kind === "billboard") { buildSignage(normal); return; }
+  const label = { tv: "Normal programme", radio: "Radio programme on air" }[kind] || "Idle";
   const placeholder = document.createElement("div");
   placeholder.className = "placeholder";
   placeholder.innerHTML = `<div><strong>${label}</strong><small id="media-note"></small></div>`;
@@ -186,6 +206,26 @@ function buildNormal() {
   }
 }
 
+// [EN] Normal rotating signage, configured in config/simulation.yaml (clients.billboard).
+// [TR] Normal dönen tabela içeriği, config/simulation.yaml (clients.billboard) ile ayarlanır.
+function buildSignage(normal) {
+  const slides = (display && display.slides && display.slides.length) ? display.slides : [{ title: "No active warning", text: "" }];
+  const element = document.createElement("div");
+  element.className = "slide";
+  element.innerHTML = "<div><h1></h1><p></p></div>";
+  normal.appendChild(element);
+  let index = 0;
+  const show = () => {
+    const slide = slides[index % slides.length];
+    element.querySelector("h1").textContent = slide.title || "";
+    element.querySelector("p").textContent = slide.text || "";
+    index += 1;
+  };
+  show();
+  clearInterval(slideTimer);
+  slideTimer = setInterval(show, 1000 * ((display && display.rotation_seconds) || 6));
+}
+
 function attentionTone() {                              // used when no prerecorded announcement is packaged
   if (!audioCtx) return;
   const beep = () => {
@@ -199,7 +239,7 @@ function attentionTone() {                              // used when no prerecor
 }
 
 function interruptAudio() {
-  if (kind === "phone") return;
+  if (kind === "billboard") return;   // [EN] silent signage | [TR] sessiz tabela
   if (programme) programme.pause();
   if (announcement) { announcement.currentTime = 0; announcement.play().catch(() => attentionTone()); }
   else attentionTone();

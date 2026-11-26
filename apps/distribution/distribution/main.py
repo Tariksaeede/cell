@@ -1,4 +1,11 @@
-"""Distribution backend application factory (Computer 2)."""
+"""Distribution backend application factory (Computer 2).
+
+[EN] HTTP API for Computer 1 (service token), WebSocket + receipts for the
+     billboard/TV/radio browser clients (receiver tokens), and the client page.
+[TR] Bilgisayar 1 için HTTP API (servis belirteci), tabela/TV/radyo tarayıcı
+     istemcileri için WebSocket ve alındı bildirimleri (alıcı belirteçleri) ve
+     istemci sayfası.
+"""
 
 from __future__ import annotations
 
@@ -10,6 +17,7 @@ import secrets
 import sqlite3
 import uuid
 from contextlib import asynccontextmanager
+from datetime import timedelta
 from pathlib import Path
 from typing import Iterator
 
@@ -22,15 +30,14 @@ from pydantic import BaseModel, Field
 
 from cbs_contracts import SOFTWARE_VERSION
 from cbs_contracts import commands as c
-from cbs_contracts.timeutil import to_rfc3339
+from cbs_contracts.timeutil import parse_rfc3339, to_rfc3339
+from cbs_sms.dispatchers import SMSDispatcher, build_dispatcher
 
-from .billboard import BillboardAdapter, MockBillboardTransport, SerialBillboardTransport
 from .config import Settings
 from .engine import Engine, Reject, Worker
-from .sms import SmsGateway, mask_phone, normalize_phone
+from .sms import mask_phone, normalize_phone
 
 WS_AUTH_TIMEOUT_SECONDS = 5.0
-WS_POLL_SECONDS = 0.2
 
 
 def _hash(token: str) -> str:
@@ -40,8 +47,13 @@ def _hash(token: str) -> str:
 class NewRecipient(BaseModel):
     label: str = Field(min_length=1, max_length=60)
     phone_e164: str = Field(min_length=8, max_length=24)
-    receiver_id: str = Field(min_length=1, max_length=64)
+    cell_id: str = Field(min_length=1, max_length=64)      # [EN] simulated cell the phone "lives" in | [TR] telefonun "bulunduğu" simüle hücre
     consent_confirmed: bool
+
+
+class Observation(BaseModel):
+    observed_at: str = Field(max_length=40)                 # [EN] UTC RFC 3339 | [TR] UTC RFC 3339
+    note: str = Field(default="", max_length=300)
 
 
 class Receipt(BaseModel):
@@ -52,8 +64,8 @@ class Receipt(BaseModel):
 def enroll_client(engine: Engine, conn: sqlite3.Connection, receiver_id: str) -> str:
     """Create a receiver credential. The token is shown once and stored only as a hash."""
     row = conn.execute("SELECT kind FROM receivers WHERE receiver_id = ?", (receiver_id,)).fetchone()
-    if row is None or row["kind"] not in ("phone", "tv", "radio"):
-        raise Reject(422, "unknown_receiver", "Receiver must be a phone, TV or radio in a loaded scenario")
+    if row is None or row["kind"] not in c.CLIENT_KINDS:
+        raise Reject(422, "unknown_receiver", "Receiver must be a billboard, TV or radio in a loaded scenario")
     token = secrets.token_urlsafe(32)
     conn.execute(
         "INSERT INTO client_credentials (id, receiver_id, token_hash, created_at) VALUES (?, ?, ?, ?)",
@@ -62,14 +74,17 @@ def enroll_client(engine: Engine, conn: sqlite3.Connection, receiver_id: str) ->
     return token
 
 
-def create_app(settings: Settings, *, engine: Engine | None = None, real_gateway: SmsGateway | None = None) -> FastAPI:
+def real_dispatcher_from(settings: Settings) -> SMSDispatcher | None:
+    """[EN] The dispatcher for real runs, or None when ``sms.dispatcher`` is ``mock``.
+    [TR] Gerçek çalıştırmalar için gönderici; ``sms.dispatcher`` ``mock`` ise None."""
+    if settings.sms_dispatcher == "mock":
+        return None
+    return build_dispatcher(settings.sms_dispatcher, settings.sms_dispatcher_options)
+
+
+def create_app(settings: Settings, *, engine: Engine | None = None, real_dispatcher: SMSDispatcher | None = None) -> FastAPI:
     if engine is None:
-        if settings.billboard_transport == "serial":
-            transport = SerialBillboardTransport(settings.billboard_port, settings.billboard_baud,
-                                                 settings.billboard_ack_timeout_seconds)
-        else:
-            transport = MockBillboardTransport()
-        engine = Engine(settings, billboard=BillboardAdapter(transport), real_gateway=real_gateway)
+        engine = Engine(settings, real_dispatcher=real_dispatcher or real_dispatcher_from(settings))
     engine.load_scenarios()
     engine.recover()
 
@@ -182,9 +197,10 @@ def create_app(settings: Settings, *, engine: Engine | None = None, real_gateway
         # Full numbers never leave Computer 2 through this listing.
         return {"recipients": [
             {"id": r["id"], "label": r["label"], "recipient": mask_phone(r["phone_e164"]),
-             "receiver_id": r["receiver_id"], "enabled": bool(r["enabled"]), "consent_at": r["consent_at"]}
+             "cell_id": r["cell_id"], "enabled": bool(r["enabled"]), "consent_at": r["consent_at"]}
             for r in rows
-        ], "real_sms_block": engine._real_sms_block(conn)}
+        ], "real_sms_block": engine._real_sms_block(conn),
+            "dispatcher": settings.sms_dispatcher, "real_enabled": settings.sms_real_enabled}
 
     @app.post("/internal/sms-recipients", dependencies=[Depends(service_auth)])
     def add_recipient(body: NewRecipient, conn: sqlite3.Connection = Depends(get_db)):
@@ -194,19 +210,42 @@ def create_app(settings: Settings, *, engine: Engine | None = None, real_gateway
             phone = normalize_phone(body.phone_e164)
         except ValueError as exc:
             raise Reject(422, "invalid_phone", str(exc)) from None
-        receiver = conn.execute("SELECT kind FROM receivers WHERE receiver_id = ?", (body.receiver_id,)).fetchone()
-        if receiver is None or receiver["kind"] != "phone":
-            raise Reject(422, "unknown_receiver", "Recipient must be linked to a phone receiver in the scenario")
+        cell = conn.execute("SELECT 1 FROM cells WHERE cell_id = ?", (body.cell_id,)).fetchone()
+        if cell is None:
+            raise Reject(422, "unknown_cell", "Recipient must be mapped to a cell of a loaded scenario")
         recipient_id = str(uuid.uuid4())
         now = to_rfc3339(engine.clock())
-        try:
+        existing = conn.execute("SELECT id, enabled FROM sms_recipients WHERE phone_e164 = ?", (phone,)).fetchone()
+        if existing is not None and existing["enabled"]:
+            raise Reject(409, "recipient_exists", "That number is already registered")
+        if existing is not None:
+            # [EN] Re-adding a removed number re-enables it with fresh consent. [TR] Silinmiş numarayı yeniden eklemek onu yeni onayla etkinleştirir.
+            recipient_id = existing["id"]
+            conn.execute("UPDATE sms_recipients SET label = ?, cell_id = ?, consent_at = ?, enabled = 1 WHERE id = ?",
+                         (body.label, body.cell_id, now, recipient_id))
+        else:
             conn.execute(
-                "INSERT INTO sms_recipients (id, label, phone_e164, receiver_id, consent_at, created_at)"
-                " VALUES (?, ?, ?, ?, ?, ?)", (recipient_id, body.label, phone, body.receiver_id, now, now))
-        except sqlite3.IntegrityError:
-            raise Reject(409, "recipient_exists", "That number is already registered") from None
+                "INSERT INTO sms_recipients (id, label, phone_e164, cell_id, consent_at, created_at)"
+                " VALUES (?, ?, ?, ?, ?, ?)", (recipient_id, body.label, phone, body.cell_id, now, now))
         return JSONResponse({"id": recipient_id, "label": body.label, "recipient": mask_phone(phone),
-                             "receiver_id": body.receiver_id, "enabled": True}, status_code=201)
+                             "cell_id": body.cell_id, "enabled": True}, status_code=201)
+
+    @app.post("/internal/runs/{run_id}/sms-jobs/{job_id}/observation", dependencies=[Depends(service_auth)])
+    def post_observation(run_id: str, job_id: str, body: Observation, conn: sqlite3.Connection = Depends(get_db)) -> dict:
+        try:
+            observed_at = parse_rfc3339(body.observed_at)
+        except ValueError:
+            raise Reject(422, "invalid_time", "observed_at must be a UTC RFC 3339 timestamp ending in Z") from None
+        if observed_at > engine.clock() + timedelta(seconds=settings.max_clock_skew_seconds):
+            raise Reject(422, "observed_in_future", "Observation time is in the future")
+        return engine.record_sms_observation(conn, run_id, job_id, observed_at, body.note.strip())
+
+    @app.get("/internal/sms-gateway/check", dependencies=[Depends(service_auth)])
+    async def gateway_check() -> dict:
+        """[EN] Connectivity check of the real dispatcher. Sends no SMS. [TR] Gerçek göndericinin bağlantı kontrolü. SMS göndermez."""
+        if engine.real_dispatcher is None:
+            return {"dispatcher": "mock", "reachable": None, "note": "sms.dispatcher is mock; real SMS is not configured"}
+        return await run_in_threadpool(engine.real_dispatcher.check)
 
     @app.delete("/internal/sms-recipients/{recipient_id}", dependencies=[Depends(service_auth)])
     def remove_recipient(recipient_id: str, conn: sqlite3.Connection = Depends(get_db)) -> dict:
@@ -253,6 +292,10 @@ def create_app(settings: Settings, *, engine: Engine | None = None, real_gateway
                 })
             hello = {"type": "hello", "receiver_id": receiver_id, "kind": receiver["kind"] if receiver else None,
                      "cell_id": receiver["cell_id"] if receiver else None, "server_time": now}
+            if receiver and receiver["kind"] == "billboard":
+                # [EN] Normal signage comes from config/simulation.yaml. [TR] Normal tabela içeriği config/simulation.yaml'dan gelir.
+                hello["display"] = {"rotation_seconds": settings.billboard_rotation_seconds,
+                                    "slides": list(settings.billboard_slides)}
             return cursor, events, hello
         finally:
             conn.close()
@@ -281,7 +324,7 @@ def create_app(settings: Settings, *, engine: Engine | None = None, real_gateway
             while True:
                 for event in events:
                     await ws.send_json(event)
-                await asyncio.sleep(WS_POLL_SECONDS)
+                await asyncio.sleep(settings.client_event_poll_seconds)
                 cursor_next, events, _ = await run_in_threadpool(_client_events, receiver_id, cursor)
                 cursor = cursor_next
         except (WebSocketDisconnect, asyncio.TimeoutError, ValueError):

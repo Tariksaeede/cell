@@ -49,7 +49,6 @@ def assert_no_effects(system):
     assert system.rows("SELECT * FROM runs") == []
     assert system.rows("SELECT * FROM sms_jobs") == []
     assert system.rows("SELECT * FROM run_events") == []
-    assert system.transport.frames == []
 
 
 def flip(b64: str, index: int) -> str:

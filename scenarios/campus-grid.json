@@ -3,30 +3,308 @@
   "name": "Synthetic campus grid (six macro cells and one overlapping micro cell)",
   "crs": "LOCAL_METRES",
   "seed": 496,
-  "notes": "Synthetic topology. Coordinates are metres in a local x,y frame, not real tower locations.",
+  "notes": "Synthetic topology. Coordinates are metres in a local x,y frame, not real tower locations. SMS recipients are mapped to a cell by an administrator; there is no phone receiver here.",
   "cells": [
-    {"id": "C1", "polygon": [[0, 0], [100, 0], [100, 100], [0, 100], [0, 0]], "available": true},
-    {"id": "C2", "polygon": [[100, 0], [200, 0], [200, 100], [100, 100], [100, 0]], "available": true},
-    {"id": "C3", "polygon": [[200, 0], [300, 0], [300, 100], [200, 100], [200, 0]], "available": true},
-    {"id": "C4", "polygon": [[0, 100], [100, 100], [100, 200], [0, 200], [0, 100]], "available": true},
-    {"id": "C5", "polygon": [[100, 100], [200, 100], [200, 200], [100, 200], [100, 100]], "available": true},
-    {"id": "C6", "polygon": [[200, 100], [300, 100], [300, 200], [200, 200], [200, 100]], "available": true},
-    {"id": "C7", "polygon": [[80, 80], [140, 80], [140, 140], [80, 140], [80, 80]], "available": true}
+    {
+      "id": "C1",
+      "polygon": [
+        [
+          0,
+          0
+        ],
+        [
+          100,
+          0
+        ],
+        [
+          100,
+          100
+        ],
+        [
+          0,
+          100
+        ],
+        [
+          0,
+          0
+        ]
+      ],
+      "available": true
+    },
+    {
+      "id": "C2",
+      "polygon": [
+        [
+          100,
+          0
+        ],
+        [
+          200,
+          0
+        ],
+        [
+          200,
+          100
+        ],
+        [
+          100,
+          100
+        ],
+        [
+          100,
+          0
+        ]
+      ],
+      "available": true
+    },
+    {
+      "id": "C3",
+      "polygon": [
+        [
+          200,
+          0
+        ],
+        [
+          300,
+          0
+        ],
+        [
+          300,
+          100
+        ],
+        [
+          200,
+          100
+        ],
+        [
+          200,
+          0
+        ]
+      ],
+      "available": true
+    },
+    {
+      "id": "C4",
+      "polygon": [
+        [
+          0,
+          100
+        ],
+        [
+          100,
+          100
+        ],
+        [
+          100,
+          200
+        ],
+        [
+          0,
+          200
+        ],
+        [
+          0,
+          100
+        ]
+      ],
+      "available": true
+    },
+    {
+      "id": "C5",
+      "polygon": [
+        [
+          100,
+          100
+        ],
+        [
+          200,
+          100
+        ],
+        [
+          200,
+          200
+        ],
+        [
+          100,
+          200
+        ],
+        [
+          100,
+          100
+        ]
+      ],
+      "available": true
+    },
+    {
+      "id": "C6",
+      "polygon": [
+        [
+          200,
+          100
+        ],
+        [
+          300,
+          100
+        ],
+        [
+          300,
+          200
+        ],
+        [
+          200,
+          200
+        ],
+        [
+          200,
+          100
+        ]
+      ],
+      "available": true
+    },
+    {
+      "id": "C7",
+      "polygon": [
+        [
+          80,
+          80
+        ],
+        [
+          140,
+          80
+        ],
+        [
+          140,
+          140
+        ],
+        [
+          80,
+          140
+        ],
+        [
+          80,
+          80
+        ]
+      ],
+      "available": true
+    }
   ],
   "receivers": [
-    {"id": "VM-01", "kind": "virtual", "cell_id": "C1", "position": [20, 30]},
-    {"id": "VM-02", "kind": "virtual", "cell_id": "C1", "position": [60, 80]},
-    {"id": "VM-03", "kind": "virtual", "cell_id": "C2", "position": [130, 40]},
-    {"id": "VM-04", "kind": "virtual", "cell_id": "C2", "position": [180, 70]},
-    {"id": "VM-05", "kind": "virtual", "cell_id": "C3", "position": [250, 50]},
-    {"id": "VM-06", "kind": "virtual", "cell_id": "C4", "position": [40, 150]},
-    {"id": "VM-07", "kind": "virtual", "cell_id": "C5", "position": [150, 160]},
-    {"id": "VM-08", "kind": "virtual", "cell_id": "C7", "position": [120, 120]},
-    {"id": "VM-09", "kind": "virtual", "cell_id": "C6", "position": [260, 170]},
-    {"id": "VM-10", "kind": "virtual", "cell_id": "C7", "position": [90, 90]},
-    {"id": "PHONE-1", "kind": "phone", "cell_id": "C2", "position": [160, 40]},
-    {"id": "BILLBOARD-1", "kind": "billboard", "cell_id": "C2", "position": [150, 20]},
-    {"id": "TV-1", "kind": "tv", "cell_id": "C2", "position": [140, 60]},
-    {"id": "RADIO-1", "kind": "radio", "cell_id": "C2", "position": [170, 30]}
+    {
+      "id": "VM-01",
+      "kind": "virtual",
+      "cell_id": "C1",
+      "position": [
+        20,
+        30
+      ]
+    },
+    {
+      "id": "VM-02",
+      "kind": "virtual",
+      "cell_id": "C1",
+      "position": [
+        60,
+        80
+      ]
+    },
+    {
+      "id": "VM-03",
+      "kind": "virtual",
+      "cell_id": "C2",
+      "position": [
+        130,
+        40
+      ]
+    },
+    {
+      "id": "VM-04",
+      "kind": "virtual",
+      "cell_id": "C2",
+      "position": [
+        180,
+        70
+      ]
+    },
+    {
+      "id": "VM-05",
+      "kind": "virtual",
+      "cell_id": "C3",
+      "position": [
+        250,
+        50
+      ]
+    },
+    {
+      "id": "VM-06",
+      "kind": "virtual",
+      "cell_id": "C4",
+      "position": [
+        40,
+        150
+      ]
+    },
+    {
+      "id": "VM-07",
+      "kind": "virtual",
+      "cell_id": "C5",
+      "position": [
+        150,
+        160
+      ]
+    },
+    {
+      "id": "VM-08",
+      "kind": "virtual",
+      "cell_id": "C7",
+      "position": [
+        120,
+        120
+      ]
+    },
+    {
+      "id": "VM-09",
+      "kind": "virtual",
+      "cell_id": "C6",
+      "position": [
+        260,
+        170
+      ]
+    },
+    {
+      "id": "VM-10",
+      "kind": "virtual",
+      "cell_id": "C7",
+      "position": [
+        90,
+        90
+      ]
+    },
+    {
+      "id": "BILLBOARD-1",
+      "kind": "billboard",
+      "cell_id": "C2",
+      "position": [
+        150,
+        20
+      ]
+    },
+    {
+      "id": "TV-1",
+      "kind": "tv",
+      "cell_id": "C2",
+      "position": [
+        140,
+        60
+      ]
+    },
+    {
+      "id": "RADIO-1",
+      "kind": "radio",
+      "cell_id": "C2",
+      "position": [
+        170,
+        30
+      ]
+    }
   ]
 }

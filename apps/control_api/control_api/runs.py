@@ -25,6 +25,11 @@ from .distribution_client import DistributionUnavailable
 router = APIRouter(prefix="/api", tags=["runs"])
 
 
+class ObservationRequest(BaseModel):
+    observed_at: str = Field(max_length=40)
+    note: str = Field(default="", max_length=300)
+
+
 class RunRequest(BaseModel):
     alert_id: str = Field(max_length=64)
     channels: list[str] = Field(min_length=1, max_length=6)
@@ -274,3 +279,21 @@ def run_events(run_id: str, db: sqlite3.Connection = Depends(get_db), ctx: Conte
     result = run_status(run_id, db, ctx, session)
     status = result["status"] or {}
     return {"run_id": run_id, "stale": result["stale"], "events": status.get("events", [])}
+
+
+@router.post("/runs/{run_id}/sms-jobs/{job_id}/observation")
+def record_observation(run_id: str, job_id: str, body: ObservationRequest, request: Request,
+                       db: sqlite3.Connection = Depends(get_db), ctx: Context = Depends(get_ctx),
+                       session: Session = Depends(require("runs:launch"))) -> dict:
+    """[EN] Record when a person saw the real SMS on the test phone (manual evidence).
+    [TR] Bir kişinin gerçek SMS'i test telefonunda ne zaman gördüğünü kaydeder (elle kanıt)."""
+    corr = correlation_id(request)
+    try:
+        response = ctx.distribution.record_observation(run_id, job_id, body.model_dump())
+    except DistributionUnavailable:
+        raise _unavailable() from None
+    audit(db, ctx, "sms.observation", "ok" if response.status_code == 200 else "rejected", actor=session.user_id,
+          target=run_id, correlation=corr, detail={"job_id": job_id})
+    if response.status_code != 200:
+        raise _remote_error(response)
+    return response.json()

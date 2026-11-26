@@ -1,0 +1,72 @@
+# =============================================================================
+# [EN] Central simulation settings, shared by both computers. Human-readable on
+#      purpose: change a value here and restart the backend. Secrets (keys,
+#      tokens, passwords, phone numbers) NEVER go in this file; they live in the
+#      git-ignored .env.control / .env.distribution files.
+# [TR] Her iki bilgisayarın paylaştığı merkezi simülasyon ayarları. Bilerek
+#      okunabilir tutuldu: bir değeri burada değiştirip arka ucu yeniden başlatın.
+#      Gizli bilgiler (anahtar, belirteç, parola, telefon numarası) bu dosyaya
+#      ASLA yazılmaz; git'e girmeyen .env.control / .env.distribution dosyalarındadır.
+# =============================================================================
+
+simulation:
+  scenario_id: campus-grid          # [EN] topology file in scenarios/ | [TR] scenarios/ içindeki topoloji
+  sender: gtu-lab                   # [EN] CAP sender ID | [TR] CAP gönderen kimliği
+
+lan:
+  clock_skew_seconds: 30            # [EN] tolerated clock difference between PCs | [TR] PC'ler arası izin verilen saat farkı
+  envelope_ttl_seconds: 60          # [EN] lifetime of one encrypted command | [TR] bir şifreli komutun ömrü
+  dispatch_attempts: 3              # [EN] tries before "Computer 2 unavailable" | [TR] "Bilgisayar 2 erişilemez" öncesi deneme
+  dispatch_timeout_seconds: 5
+
+auth:
+  # [EN] Second factor: totp (authenticator app, works offline), sms (code via
+  #      the SMS gateway phone), email (code via SMTP; needs Internet), or
+  #      console (DEVELOPMENT ONLY: code printed in the server terminal).
+  # [TR] İkinci faktör: totp (doğrulayıcı uygulama, çevrimdışı çalışır), sms
+  #      (kod SMS ağ geçidi telefonundan), email (kod SMTP ile; İnternet gerekir)
+  #      veya console (YALNIZCA GELİŞTİRME: kod sunucu terminaline yazılır).
+  mfa_method: totp
+  otp_ttl_seconds: 300              # [EN] code validity | [TR] kod geçerlilik süresi
+  otp_resend_cooldown_seconds: 30
+  otp_max_sends: 3                  # [EN] codes per login attempt | [TR] giriş denemesi başına kod sayısı
+  challenge_max_failures: 5
+  session_idle_minutes: 30
+  session_absolute_hours: 8
+
+clients:
+  event_poll_seconds: 0.2           # [EN] how often client sockets look for new events | [TR] istemci soketlerinin yeni olay kontrol sıklığı
+  billboard:
+    rotation_seconds: 6             # [EN] normal signage slide interval | [TR] normal tabela slayt aralığı
+    slides:
+      - title: "Gebze Teknik Üniversitesi"
+        text: "Welcome to campus · Kampüse hoş geldiniz"
+      - title: "Library / Kütüphane"
+        text: "Open 08:00-22:00 · 08:00-22:00 arası açık"
+      - title: "Shuttle / Ring"
+        text: "Next shuttle in 10 minutes · Sonraki ring 10 dakika sonra"
+
+sms:
+  # [EN] Dispatcher used for REAL runs. Mock runs always use the built-in mock.
+  # [TR] GERÇEK çalıştırmalarda kullanılan gönderici. Mock çalıştırmalar her zaman yerleşik mock'u kullanır.
+  dispatcher: mock                  # mock | android_gateway | gsm_modem
+  real_enabled: false               # [EN] master switch for real SMS | [TR] gerçek SMS ana anahtarı
+  max_recipients_per_run: 1
+  max_real_sends_per_run: 5         # [EN] hard upper bound is 5 | [TR] üst sınır 5
+  max_chars: 320
+  transliterate: true               # [EN] ğ→g ş→s ı→i İ→I ç→c to stay in GSM-7 | [TR] GSM-7'de kalmak için
+  status_poll_seconds: 5            # [EN] how often to ask the gateway for progress | [TR] ağ geçidine durum sorma sıklığı
+  status_poll_window_minutes: 15    # [EN] stop asking after this | [TR] bundan sonra sormayı bırak
+
+  android_gateway:
+    # [EN] Address shown in the app under "Local Server". Username and password go in .env.
+    # [TR] Uygulamada "Local Server" altında görünen adres. Kullanıcı adı ve parola .env'e yazılır.
+    base_url: http://192.168.1.50:8080
+    messages_path: /message         # [EN] or /messages; check http://<phone>:8080/docs | [TR] ya da /messages; telefonda /docs'a bakın
+    payload_style: text_message     # text_message | legacy (older app versions)
+    sim_number: null                # [EN] 1-3 on dual-SIM phones | [TR] çift SIM'li telefonlarda 1-3
+    timeout_seconds: 8
+
+  gsm_modem:
+    port: /dev/ttyUSB0              # [EN] Windows: COM3 | [TR] Windows'ta: COM3
+    baud: 115200

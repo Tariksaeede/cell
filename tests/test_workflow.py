@@ -7,9 +7,8 @@ import uuid
 import pytest
 
 from conftest import SERVICE_TOKEN
-from distribution.billboard import clear_frame, show_frame, to_display_text
 
-ALL_LOCAL = ["virtual_mobile", "mobile_app", "billboard", "tv", "radio"]
+ALL_LOCAL = ["virtual_mobile", "billboard", "tv", "radio"]
 
 
 def deliveries(status: dict) -> dict:
@@ -61,9 +60,7 @@ def test_valid_run_reaches_every_selected_local_channel(system):
         assert ("virtual_mobile", receiver) not in by_target
     # A validated alert is not 'displayed' until a receiver says so.
     assert by_target[("tv", "TV-1")]["state"] == "attempted"
-    assert by_target[("billboard", "BILLBOARD-1")] | {"attempted_at": None, "completed_at": None} == {
-        "channel": "billboard", "target_id": "BILLBOARD-1", "state": "completed", "evidence": "mock_transport",
-        "error_code": None, "attempted_at": None, "completed_at": None}
+    assert by_target[("billboard", "BILLBOARD-1")]["state"] == "attempted"
 
     event = tv.receive_json()
     assert event["event_type"] == "client.show" and event["run_id"] == run_id and event["alert_id"] == alert_id
@@ -82,19 +79,16 @@ def test_valid_run_reaches_every_selected_local_channel(system):
     assert cleared["event_type"] == "client.clear" and cleared["run_id"] == run_id
     socket.__exit__(None, None, None)
     final = system.status(operator, run_id)
-    # Phone app and radio never connected: reported per channel, and the run is not 'failed'.
+    # Billboard and radio never connected: reported per channel, and the run is not 'failed'.
     assert final["run"]["state"] == "completed" and final["run"]["summary"] == "completed-with-errors"
     assert deliveries(final)[("radio", "RADIO-1")]["error_code"] == "no_receipt"
-    assert deliveries(final)[("mobile_app", "PHONE-1")]["state"] == "failed"
+    assert deliveries(final)[("billboard", "BILLBOARD-1")]["state"] == "failed"
     assert deliveries(final)[("tv", "TV-1")]["state"] == "displayed"
-    identifier = final["run"]["alert_identifier"]
-    assert system.transport.frames[-1] == clear_frame(identifier)
-    assert system.transport.frames[0].startswith(f"!S|{identifier}|600|TEST Flood exercise".encode())
 
 
 def test_run_with_only_confirmed_channels_completes_cleanly(system):
     operator = system.signed_in()
-    run_id = system.launch(operator, system.make_alert(operator), ["virtual_mobile", "billboard"]).json()["run_id"]
+    run_id = system.launch(operator, system.make_alert(operator), ["virtual_mobile"]).json()["run_id"]
     system.engine.tick()
     system.clock.advance(minutes=11)
     system.engine.tick()
@@ -113,7 +107,6 @@ def test_invalid_alert_creates_no_run_and_no_side_effects(system):
     assert launch.status_code == 409 and launch.json()["error"]["code"] == "alert_not_valid"
     system.engine.tick()
     assert system.rows("SELECT * FROM runs") == [] and system.rows("SELECT * FROM sms_jobs") == []
-    assert system.transport.frames == []
     listed = operator.get("/api/alerts").json()["alerts"]
     assert [a["status"] for a in listed] == ["rejected"]            # rejected attempts stay in history
 
@@ -136,8 +129,7 @@ def test_local_stop_restores_outputs(system):
     assert stopped.status_code == 200 and stopped.json()["state"] == "stopped"
     status = system.status(operator, run_id)
     assert status["run"]["state"] == "stopped"
-    assert event_types(status).count("client.clear") == 3 and "billboard.clear" in event_types(status)
-    assert system.transport.frames[-1].startswith(b"!C|")
+    assert event_types(status).count("client.clear") == 3          # billboard, TV and radio
     # Stopping twice, or after the end, changes nothing.
     again = operator.post(f"/api/runs/{run_id}/stop")
     assert again.status_code == 200
@@ -190,8 +182,8 @@ def test_outage_repeat_changes_reach_but_not_the_geometric_set(system):
     assert missed[("virtual_mobile", "VM-04")]["error_code"] == "cell_unavailable"
     # A simulated outage is recorded differently from a disconnected client.
     assert missed[("tv", "TV-1")]["error_code"] == "cell_unavailable"
-    assert system.transport.frames.count(clear_frame(normal["run"]["alert_identifier"])) == 1
-    assert len([f for f in system.transport.frames if f.startswith(b"!S|")]) == 1     # no show during the outage run
+    assert missed[("billboard", "BILLBOARD-1")]["state"] == "skipped"
+    assert "client.show" not in event_types(outage)                                     # nothing shown during the outage run
     # The scenario snapshot stored with each run is what produced its result.
     snapshots = {r["run_id"]: r["disabled_cells_json"] for r in system.rows("SELECT run_id, disabled_cells_json FROM runs")}
     assert snapshots == {normal_id: "[]", outage_id: '["C2"]'}
@@ -243,7 +235,7 @@ def test_backend_restart_interrupts_the_live_run_and_restores_idle_outputs(syste
     status = system.status(operator, run_id)
     assert (status["run"]["state"], status["run"]["summary"]) == ("interrupted", "interrupted")
     assert [j["state"] for j in status["sms_jobs"]] == ["canceled-before-submit"]
-    assert system.transport.frames[-1].startswith(b"!C|")
+    assert event_types(status).count("client.clear") == 3
     system.engine.tick()
     assert system.mock_sms.sent == {}                             # sending did not resume by itself
     assert system.launch(operator, system.make_alert(operator), ["virtual_mobile"]).status_code == 201
@@ -260,7 +252,6 @@ def test_client_outside_the_selected_cells_receives_nothing(system):
     status = system.status(operator, run_id)
     assert ("tv", "TV-1") not in deliveries(status)
     assert "client.show" not in event_types(status)
-    assert system.transport.frames == []
     socket.__exit__(None, None, None)
 
 
@@ -319,47 +310,39 @@ def test_websocket_rejects_a_bad_token(system):
             ws.receive_json()
 
 
-# ---- billboard -------------------------------------------------------------------
+# ---- software billboard ------------------------------------------------------------
 
-def test_billboard_frames_escape_framing_characters_and_limit_length():
-    assert show_frame("TEST-1", "Exit A|B! now\\", 600) == b"!S|TEST-1|600|Exit A\\pB\\x now\\\\\n"
-    assert clear_frame("TEST-1") == b"!C|TEST-1\n"
-    assert show_frame("TEST-1", "x", 10**9) == b"!S|TEST-1|86400|x\n"          # lifetime is clamped
-
-
-def test_long_or_non_ascii_text_is_shortened_and_flagged(system):
+def test_billboard_client_gets_signage_config_and_the_full_warning(system):
     operator = system.signed_in()
-    alert_id = system.make_alert(operator, instruction="Güvenli alana geçin. " + "Stay away from the river. " * 10)
-    preview = operator.post("/api/runs/preview", json={"alert_id": alert_id, "channels": ["billboard"]}).json()
-    assert preview["billboard"]["shortened"] is True and preview["billboard"]["replaced_characters"] is True
-    assert len(preview["billboard"]["text"]) == 120 and preview["billboard"]["text"].endswith("...")
-    assert {"channel": "billboard", "code": "text_shortened"} in preview["warnings"]
-    assert all(0x20 <= ord(ch) <= 0x7E for ch in preview["billboard"]["text"])
-
-
-def test_usb_disconnect_fails_only_the_billboard_and_reconnect_works(system):
-    operator = system.signed_in()
-    alert_id = system.make_alert(operator)
-    system.transport.connected = False
-    first = system.launch(operator, alert_id, ["virtual_mobile", "billboard"]).json()["run_id"]
-    system.engine.tick()
-    status = system.status(operator, first)
-    assert status["run"]["state"] == "running"
-    assert deliveries(status)[("billboard", "BILLBOARD-1")]["error_code"] == "usb_disconnected"
-    assert deliveries(status)[("virtual_mobile", "VM-04")]["state"] == "completed"       # other channels continue
-    operator.post(f"/api/runs/{first}/stop")
-    assert system.status(operator, first)["run"]["summary"] == "stopped-with-errors"
-
-    system.transport.connected = True
-    second = system.launch(operator, alert_id, ["billboard"]).json()["run_id"]
-    system.engine.tick()
-    assert deliveries(system.status(operator, second))[("billboard", "BILLBOARD-1")]["state"] == "completed"
-
-
-def test_write_without_acknowledgement_is_not_reported_as_completed(system):
-    operator = system.signed_in()
-    system.transport.acknowledge = False
+    socket, board, token, hello = connect(system, "BILLBOARD-1")
+    assert hello["kind"] == "billboard" and hello["display"]["rotation_seconds"] == 6
+    assert len(hello["display"]["slides"]) >= 1
     run_id = system.launch(operator, system.make_alert(operator), ["billboard"]).json()["run_id"]
     system.engine.tick()
-    board = deliveries(system.status(operator, run_id))[("billboard", "BILLBOARD-1")]
-    assert (board["state"], board["evidence"]) == ("attempted", "serial_write")
+    event = board.receive_json()
+    assert event["event_type"] == "client.show" and event["content"]["headline"] == "TEST Flood warning"
+    assert event["content"]["instruction"] == "Move to the designated safe area."
+    assert receipt(system, token, event["event_id"]).json()["recorded"] is True
+    board_delivery = deliveries(system.status(operator, run_id))[("billboard", "BILLBOARD-1")]
+    assert (board_delivery["state"], board_delivery["evidence"]) == ("displayed", "app_receipt")
+    operator.post(f"/api/runs/{run_id}/stop")
+    assert board.receive_json()["event_type"] == "client.clear"
+    socket.__exit__(None, None, None)
+
+
+def test_only_browser_client_receivers_can_be_enrolled(system):
+    import pytest as _pytest
+    from distribution.engine import Reject
+    for receiver in ("BILLBOARD-1", "TV-1", "RADIO-1"):
+        assert len(system.client_token(receiver)) > 30
+    for receiver in ("VM-01", "PHONE-1", "nobody"):
+        with _pytest.raises(Reject):
+            system.client_token(receiver)
+
+
+def test_billboard_outside_selected_cells_shows_nothing(system):
+    operator = system.signed_in()
+    alert_id = system.make_alert(operator, polygon=system.box(210, 10, 290, 90))     # C3 only; billboard is in C2
+    run_id = system.launch(operator, alert_id, ["billboard"]).json()["run_id"]
+    system.engine.tick()
+    assert ("billboard", "BILLBOARD-1") not in deliveries(system.status(operator, run_id))

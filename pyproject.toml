@@ -17,14 +17,15 @@ dependencies = [
     "lxml>=5.0",
     "httpx>=0.27",
     "segno>=1.6",
+    "pyyaml>=6.0",
 ]
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]
-billboard = ["pyserial>=3.5"]
+modem = ["pyserial>=3.5"]
 
 [tool.setuptools.packages.find]
-where = ["packages/contracts", "apps/control_api", "apps/distribution"]
+where = ["packages/contracts", "packages/sms", "apps/control_api", "apps/distribution"]
 
 [tool.setuptools.package-data]
 cbs_contracts = ["schema/*.xsd"]
@@ -33,4 +34,4 @@ distribution = ["migrations/*.sql", "static/*.html"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["packages/contracts", "apps/control_api", "apps/distribution", "tests"]
+pythonpath = ["packages/contracts", "packages/sms", "apps/control_api", "apps/distribution", "tests"]

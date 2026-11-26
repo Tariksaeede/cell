@@ -22,6 +22,7 @@ def run_fixture(fixture: dict) -> targeting.TargetingResult:
 def test_scenario_document_is_valid():
     targeting.validate_scenario(SCENARIO)
     assert len([r for r in SCENARIO["receivers"] if r["kind"] == "virtual"]) == 10
+    assert {r["kind"] for r in SCENARIO["receivers"]} == {"virtual", "billboard", "tv", "radio"}   # no mobile app
 
 
 @pytest.mark.parametrize("fixture", FIXTURES, ids=[f["id"] for f in FIXTURES])
@@ -32,8 +33,6 @@ def test_fixed_scenario_matches_expected_sets_and_metrics(fixture):
     assert sorted(result.eligible_ids()) == expected["eligible_receivers"]
     assert result.metrics["missed_by_outage"] == expected["missed_by_outage"]
     assert result.metrics["outside_target_receptions"] == expected["outside_target_receptions"]
-    phones = sorted(r.receiver_id for r in result.receivers if r.kind == "phone" and r.eligible)
-    assert phones == expected["sms_eligible_receivers"]
     for metric in ("target_area_coverage", "outside_target_fraction", "receiver_reach"):
         assert result.metrics[metric] == pytest.approx(expected[metric]) if expected[metric] is not None \
             else result.metrics[metric] is None, metric

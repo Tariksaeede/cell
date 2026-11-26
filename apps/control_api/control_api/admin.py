@@ -37,7 +37,7 @@ class MfaReset(BaseModel):
 class NewRecipient(BaseModel):
     label: str = Field(min_length=1, max_length=60)
     phone_e164: str = Field(min_length=8, max_length=24)
-    receiver_id: str = Field(min_length=1, max_length=64)
+    cell_id: str = Field(min_length=1, max_length=64)      # [EN] simulated cell | [TR] simüle hücre
     consent_confirmed: bool
 
 
@@ -161,8 +161,18 @@ def add_recipient(body: NewRecipient, request: Request, db: sqlite3.Connection =
         raise ApiError(503, "distribution_unavailable", "Computer 2 is not reachable") from None
     # The phone number itself is never written to the control-side audit trail.
     audit(db, ctx, "recipient.add", "ok" if response.status_code == 201 else "rejected", actor=session.user_id,
-          correlation=correlation_id(request), detail={"receiver_id": body.receiver_id})
+          correlation=correlation_id(request), detail={"cell_id": body.cell_id})
     return _relay(response)
+
+
+@router.get("/sms-gateway")
+def sms_gateway_check(ctx: Context = Depends(get_ctx), _: Session = Depends(require("recipients:manage"))):
+    """[EN] Ask Computer 2 whether its real SMS dispatcher answers. Sends no SMS.
+    [TR] Bilgisayar 2'ye gerçek SMS göndericisinin yanıt verip vermediğini sorar. SMS göndermez."""
+    try:
+        return _relay(ctx.distribution.sms_gateway_check())
+    except DistributionUnavailable:
+        raise ApiError(503, "distribution_unavailable", "Computer 2 is not reachable") from None
 
 
 @router.delete("/test-recipients/{recipient_id}")

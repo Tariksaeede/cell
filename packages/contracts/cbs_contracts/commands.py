@@ -8,19 +8,21 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-Channel = Literal["virtual_mobile", "mobile_app", "billboard", "tv", "radio", "sms"]
-ALL_CHANNELS: tuple[str, ...] = ("virtual_mobile", "mobile_app", "billboard", "tv", "radio", "sms")
+# [EN] Output channels (spec section 7). There is no mobile app: phones are reached by SMS.
+# [TR] Çıkış kanalları (şartname bölüm 7). Mobil uygulama yok: telefonlara SMS ile ulaşılır.
+Channel = Literal["virtual_mobile", "billboard", "tv", "radio", "sms"]
+ALL_CHANNELS: tuple[str, ...] = ("virtual_mobile", "billboard", "tv", "radio", "sms")
 SmsMode = Literal["mock", "real"]
 
-# Receiver kind -> channel that reaches it. SMS recipients are separate records
-# linked to a receiver, because an SMS is a distinct path to the same phone.
+# [EN] Receiver kind -> channel that reaches it. SMS recipients are separate records mapped to a cell.
+# [TR] Alıcı türü -> ona ulaşan kanal. SMS alıcıları bir hücreye bağlı ayrı kayıtlardır.
 RECEIVER_CHANNEL = {
     "virtual": "virtual_mobile",
-    "phone": "mobile_app",
     "billboard": "billboard",
     "tv": "tv",
     "radio": "radio",
 }
+CLIENT_KINDS = ("billboard", "tv", "radio")    # [EN] browser clients | [TR] tarayıcı istemcileri
 
 # Independent state machines (handoff section 05).
 ALERT_STATES = ("draft", "valid", "rejected", "expired")
@@ -35,9 +37,7 @@ SMS_STATES = (
 # What a delivery record actually proves.
 EVIDENCE_MODELED = "modeled"                  # simulator decision only
 EVIDENCE_APP_RECEIPT = "app_receipt"          # client application reported display
-EVIDENCE_SERIAL_WRITE = "serial_write"        # bytes written to the controller
-EVIDENCE_FIRMWARE_ACK = "firmware_ack"        # controller acknowledged the frame
-EVIDENCE_MOCK_TRANSPORT = "mock_transport"    # no hardware attached
+EVIDENCE_MANUAL_OBSERVATION = "manual_observation"  # a person saw the SMS on the phone
 
 # Event vocabulary.
 EV_RUN_ACCEPTED = "run.accepted"
@@ -52,13 +52,11 @@ EV_CLIENT_SHOW = "client.show"
 EV_CLIENT_CLEAR = "client.clear"
 EV_CLIENT_DISPLAYED = "client.displayed"
 EV_CLIENT_CLEARED = "client.cleared"
-EV_BILLBOARD_SHOW = "billboard.show"
-EV_BILLBOARD_CLEAR = "billboard.clear"
-EV_BILLBOARD_FAILED = "billboard.failed"
 EV_CHANNEL_SKIPPED = "channel.skipped"
 EV_SMS_QUEUED = "sms.queued"
 EV_SMS_STATUS = "sms.status"
 EV_SMS_CANCELED = "sms.canceled"
+EV_SMS_OBSERVED = "sms.observed"
 
 
 class RunCommand(BaseModel):
@@ -69,7 +67,7 @@ class RunCommand(BaseModel):
     alert_id: str = Field(min_length=1, max_length=64)
     run_id: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
     scenario_id: str = Field(min_length=1, max_length=64)
-    selected_channels: tuple[Channel, ...] = Field(min_length=1, max_length=6)
+    selected_channels: tuple[Channel, ...] = Field(min_length=1, max_length=5)
     sms_mode: SmsMode
     disabled_cells: tuple[str, ...] = Field(default=(), max_length=64)
     correlation_id: str = Field(min_length=1, max_length=64)

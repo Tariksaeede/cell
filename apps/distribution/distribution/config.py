@@ -1,15 +1,27 @@
-"""Distribution backend configuration (Computer 2)."""
+"""Distribution backend configuration (Computer 2).
+
+[EN] Parameters come from ``config/simulation.yaml``; secrets and machine-specific
+     paths come from environment variables (``.env.distribution``).
+[TR] Parametreler ``config/simulation.yaml`` dosyasından; gizli bilgiler ve makineye
+     özgü yollar ortam değişkenlerinden (``.env.distribution``) gelir.
+"""
 
 from __future__ import annotations
 
 import os
 from dataclasses import dataclass, field
 
+from cbs_contracts.config import load_config, pick
 from cbs_contracts.envelope import decode_key
 
 
 class ConfigError(Exception):
     pass
+
+
+DEFAULT_SLIDES = (
+    {"title": "Normal signage", "text": "No active warning"},
+)
 
 
 @dataclass(frozen=True)
@@ -22,24 +34,29 @@ class Settings:
     max_clock_skew_seconds: int = 30
     worker_interval_seconds: float = 0.2
     run_worker: bool = True
+    client_event_poll_seconds: float = 0.2
+    media_dir: str = "media"
 
-    # SMS safety limits (handoff section 07). Real mode is off unless explicitly enabled.
+    # [EN] Software billboard (browser client). [TR] Yazılım tabelası (tarayıcı istemcisi).
+    billboard_rotation_seconds: int = 6
+    billboard_slides: tuple[dict, ...] = DEFAULT_SLIDES
+
+    # [EN] SMS safety limits; real mode is off unless explicitly enabled.
+    # [TR] SMS güvenlik sınırları; gerçek kip açıkça etkinleştirilmedikçe kapalıdır.
+    sms_dispatcher: str = "mock"
+    sms_dispatcher_options: dict = field(default_factory=dict)
     sms_real_enabled: bool = False
     sms_max_recipients_per_run: int = 1
     sms_max_real_sends_per_run: int = 5
     sms_max_chars: int = 320
-
-    # Billboard: 'mock' needs no hardware; 'serial' talks to the USB controller.
-    billboard_transport: str = "mock"
-    billboard_port: str | None = None
-    billboard_baud: int = 9600
-    billboard_max_text: int = 120
-    billboard_ack_timeout_seconds: float = 1.0
-    media_dir: str = "media"
+    sms_transliterate: bool = True
+    sms_status_poll_seconds: int = 5
+    sms_status_poll_window_seconds: int = 15 * 60
 
     @classmethod
     def from_env(cls, env: dict | None = None) -> "Settings":
         env = dict(os.environ if env is None else env)
+        cfg = load_config(env)
 
         def require(name: str) -> str:
             value = env.get(name, "").strip()
@@ -54,23 +71,41 @@ class Settings:
         token = require("CBS_SERVICE_TOKEN")
         if len(token) < 32:
             raise ConfigError("CBS_SERVICE_TOKEN must be at least 32 characters")
-        transport = env.get("CBS_BILLBOARD_TRANSPORT", "mock")
-        if transport not in ("mock", "serial"):
-            raise ConfigError("CBS_BILLBOARD_TRANSPORT must be mock or serial")
-        if transport == "serial" and not env.get("CBS_BILLBOARD_PORT"):
-            raise ConfigError("CBS_BILLBOARD_PORT is required for the serial billboard transport")
-        sender = env.get("CBS_SENDER", "gtu-lab")
+
+        dispatcher = pick(cfg, "sms.dispatcher", "mock")
+        options: dict = {}
+        if dispatcher == "android_gateway":
+            options = dict(pick(cfg, "sms.android_gateway", {}) or {})
+            options["username"] = env.get("CBS_SMS_GATEWAY_USERNAME", "")
+            options["password"] = env.get("CBS_SMS_GATEWAY_PASSWORD", "")
+            options["ca_file"] = env.get("CBS_SMS_GATEWAY_CA_FILE") or None
+        elif dispatcher == "gsm_modem":
+            options = dict(pick(cfg, "sms.gsm_modem", {}) or {})
+        elif dispatcher != "mock":
+            raise ConfigError("sms.dispatcher must be mock, android_gateway or gsm_modem")
+
+        sender = pick(cfg, "simulation.sender", "gtu-lab")
+        slides = tuple(pick(cfg, "clients.billboard.slides", list(DEFAULT_SLIDES)) or DEFAULT_SLIDES)
         return cls(
             db_path=env.get("CBS_DISTRIBUTION_DB", "var/distribution.sqlite3"),
             payload_keys={env.get("CBS_PAYLOAD_KEY_ID", "k1"): key},
             service_token=token,
             scenarios_dir=env.get("CBS_SCENARIOS_DIR", "scenarios"),
             known_senders=frozenset({sender}),
-            sms_real_enabled=env.get("CBS_SMS_REAL_ENABLED") == "1",
-            sms_max_recipients_per_run=int(env.get("CBS_SMS_MAX_RECIPIENTS", "1")),
-            sms_max_real_sends_per_run=min(5, int(env.get("CBS_SMS_MAX_REAL_SENDS", "5"))),
-            billboard_transport=transport,
-            billboard_port=env.get("CBS_BILLBOARD_PORT") or None,
-            billboard_baud=int(env.get("CBS_BILLBOARD_BAUD", "9600")),
+            max_clock_skew_seconds=int(pick(cfg, "lan.clock_skew_seconds", 30)),
+            client_event_poll_seconds=float(pick(cfg, "clients.event_poll_seconds", 0.2)),
             media_dir=env.get("CBS_CLIENT_MEDIA_DIR", "media"),
+            billboard_rotation_seconds=int(pick(cfg, "clients.billboard.rotation_seconds", 6)),
+            billboard_slides=slides,
+            sms_dispatcher=dispatcher,
+            sms_dispatcher_options=options,
+            sms_real_enabled=bool(pick(cfg, "sms.real_enabled", False)),
+            sms_max_recipients_per_run=int(pick(cfg, "sms.max_recipients_per_run", 1)),
+            # [EN] Never more than five real messages per run, whatever the file says.
+            # [TR] Dosyada ne yazarsa yazsın, çalıştırma başına en fazla beş gerçek mesaj.
+            sms_max_real_sends_per_run=min(5, int(pick(cfg, "sms.max_real_sends_per_run", 5))),
+            sms_max_chars=int(pick(cfg, "sms.max_chars", 320)),
+            sms_transliterate=bool(pick(cfg, "sms.transliterate", True)),
+            sms_status_poll_seconds=int(pick(cfg, "sms.status_poll_seconds", 5)),
+            sms_status_poll_window_seconds=60 * int(pick(cfg, "sms.status_poll_window_minutes", 15)),
         )

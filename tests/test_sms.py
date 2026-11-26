@@ -9,9 +9,8 @@ from __future__ import annotations
 import uuid
 from datetime import datetime, timezone
 
-from distribution.sms import (
-    MockSmsGateway, SendResult, SmsAmbiguousError, mask_phone, normalize_phone, render_sms,
-)
+from cbs_sms.dispatchers import MockSMSDispatcher, SendResult, SmsAmbiguousError
+from distribution.sms import mask_phone, normalize_phone, render_sms
 from tests_helpers import FakeRealGateway
 
 SMS = ["virtual_mobile", "sms"]
@@ -60,7 +59,8 @@ def test_preview_shows_the_exact_text_that_is_then_sent(system):
     alert_id = system.make_alert(operator)
     preview = operator.post("/api/runs/preview", json={"alert_id": alert_id, "channels": SMS}).json()["sms"]
     assert preview["recipients"] == [{"label": "Team phone", "recipient": "+90********34",
-                                      "receiver_id": "PHONE-1", "eligible": True}]
+                                      "cell_id": "C2", "eligible": True, "reason": "eligible"}]
+    assert preview["encoding"]["encoding"] == "GSM-7" and preview["encoding"]["segments"] == 1
     start(system, operator, alert_id=alert_id)
     assert jobs(system)[0]["body"] == preview["body"] and preview["length"] == len(preview["body"])
 
@@ -110,9 +110,9 @@ def test_removed_recipient_is_not_messaged(system):
 
 def test_recipient_registration_requires_consent_valid_number_and_a_phone_receiver(system):
     admin = system.signed_in("ada", "administrator")
-    base = {"label": "Team phone", "phone_e164": "+90 555 000 12 34", "receiver_id": "PHONE-1", "consent_confirmed": True}
+    base = {"label": "Team phone", "phone_e164": "+90 555 000 12 34", "cell_id": "C2", "consent_confirmed": True}
     for change, code in [({"consent_confirmed": False}, "consent_required"), ({"phone_e164": "05550001234"}, "invalid_phone"),
-                         ({"receiver_id": "TV-1"}, "unknown_receiver")]:
+                         ({"cell_id": "C99"}, "unknown_cell")]:
         response = admin.post("/api/admin/test-recipients", json={**base, **change})
         assert response.status_code == 422 and response.json()["error"]["code"] == code
     created = admin.post("/api/admin/test-recipients", json=base)
@@ -184,7 +184,7 @@ def test_provider_error_is_recorded_and_does_not_block_other_channels(system):
     assert status["run"]["state"] == "running"
     assert status["sms_jobs"][0]["state"] == "failed" and status["sms_jobs"][0]["error_code"] == "mock_provider_error"
     states = {(d["channel"], d["state"]) for d in status["deliveries"]}
-    assert ("billboard", "completed") in states and ("virtual_mobile", "completed") in states and ("sms", "failed") in states
+    assert ("billboard", "attempted") in states and ("virtual_mobile", "completed") in states and ("sms", "failed") in states
     for _ in range(3):
         system.engine.tick()
     assert len(system.rows("SELECT * FROM sms_attempts")) == 1         # a failed job is not retried by itself
@@ -209,7 +209,7 @@ def test_ambiguous_timeout_becomes_unknown_and_is_reconciled_not_resent(system):
 
 def test_unknown_outcome_the_provider_cannot_resolve_waits_for_operator_review(make_system):
     gateway = FakeRealGateway(send=SmsAmbiguousError("timeout"), can_query=False)
-    system = make_system(real_gateway=gateway, sms_real_enabled=True)
+    system = make_system(real_dispatcher=gateway, sms_real_enabled=True)
     operator = system.signed_in()
     system.add_recipient()
     run_id = start(system, operator, sms_mode="real", confirm_real_sms=True)
@@ -285,7 +285,7 @@ def test_real_mode_needs_a_configured_provider_and_an_allowlist(make_system):
 
 
 def test_real_mode_with_empty_allowlist_is_refused(make_system):
-    system = make_system(real_gateway=FakeRealGateway(), sms_real_enabled=True)
+    system = make_system(real_dispatcher=FakeRealGateway(), sms_real_enabled=True)
     operator = system.signed_in()
     response = system.launch(operator, system.make_alert(operator), SMS, sms_mode="real", confirm_real_sms=True)
     assert response.status_code == 409 and response.json()["error"]["code"] == "sms_allowlist_empty"
@@ -293,7 +293,7 @@ def test_real_mode_with_empty_allowlist_is_refused(make_system):
 
 def test_confirmed_real_run_submits_once_and_reports_provider_status_separately(make_system):
     gateway = FakeRealGateway(send=SendResult("accepted", provider_message_id="SM123", raw_status="queued"))
-    system = make_system(real_gateway=gateway, sms_real_enabled=True)
+    system = make_system(real_dispatcher=gateway, sms_real_enabled=True)
     operator = system.signed_in()
     system.add_recipient()
     run_id = start(system, operator, sms_mode="real", confirm_real_sms=True)
@@ -306,7 +306,7 @@ def test_confirmed_real_run_submits_once_and_reports_provider_status_separately(
     assert gateway.messages[0]["body"].startswith("TEST ONLY")
     # Provider acceptance is not delivery: the channel stays 'attempted'.
     delivery = [d for d in status["deliveries"] if d["channel"] == "sms"][0]
-    assert (delivery["state"], delivery["evidence"]) == ("attempted", "provider_accepted")
+    assert (delivery["state"], delivery["evidence"]) == ("attempted", "gateway_accepted")
     import sqlite3
     audit = sqlite3.connect(system.control_settings.db_path).execute(
         "SELECT COUNT(*) FROM audit_events WHERE action = 'sms.real_authorized' AND target = ?", (run_id,)).fetchone()[0]
@@ -346,7 +346,7 @@ def test_phone_normalisation_and_masking():
 
 
 def test_mock_gateway_is_idempotent_per_key():
-    gateway = MockSmsGateway()
+    gateway = MockSMSDispatcher()
     a = gateway.send(to="+905550001234", body="x", idempotency_key="job-1")
     b = gateway.send(to="+905550001234", body="x", idempotency_key="job-1")
     assert a == b and len(gateway.sent) == 1 and gateway.is_real is False

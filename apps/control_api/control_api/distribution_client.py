@@ -44,6 +44,12 @@ class DistributionClient:
     def remove_recipient(self, recipient_id: str) -> httpx.Response:
         return self._call("DELETE", f"/internal/sms-recipients/{recipient_id}")
 
+    def sms_gateway_check(self) -> httpx.Response:
+        return self._call("GET", "/internal/sms-gateway/check")
+
+    def record_observation(self, run_id: str, job_id: str, payload: dict) -> httpx.Response:
+        return self._call("POST", f"/internal/runs/{run_id}/sms-jobs/{job_id}/observation", json=payload)
+
 
 def build_http_client(base_url: str, ca_file: str | None, timeout: float) -> httpx.Client:
     """Certificate verification stays on; a local CA file is the supported LAN setup."""
