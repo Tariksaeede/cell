@@ -1,0 +1,167 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Project alert schema, version 1.0.
+
+  This is a CAP-inspired laboratory profile. It is NOT the OASIS CAP 1.2
+  schema and documents in this namespace are not CAP messages. In particular
+  the polygon uses "x,y" pairs in a local metric scenario CRS, whereas CAP
+  uses WGS 84 "lat,lon" pairs.
+-->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           xmlns:a="urn:gtu:emergency-sim:alert:1"
+           targetNamespace="urn:gtu:emergency-sim:alert:1"
+           elementFormDefault="qualified">
+
+  <xs:simpleType name="utcDateTime">
+    <xs:restriction base="xs:dateTime">
+      <xs:pattern value="\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?Z"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="identifier">
+    <xs:restriction base="xs:string">
+      <xs:pattern value="[A-Za-z0-9][A-Za-z0-9._-]{0,63}"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="shortText">
+    <xs:restriction base="xs:string">
+      <xs:minLength value="1"/>
+      <xs:maxLength value="160"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="longText">
+    <xs:restriction base="xs:string">
+      <xs:maxLength value="2000"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="requiredLongText">
+    <xs:restriction base="xs:string">
+      <xs:minLength value="1"/>
+      <xs:maxLength value="2000"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="status">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="Test"/>
+      <xs:enumeration value="Exercise"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="messageType">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="Alert"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="scope">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="Restricted"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="urgency">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="Immediate"/>
+      <xs:enumeration value="Expected"/>
+      <xs:enumeration value="Future"/>
+      <xs:enumeration value="Past"/>
+      <xs:enumeration value="Unknown"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="severity">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="Extreme"/>
+      <xs:enumeration value="Severe"/>
+      <xs:enumeration value="Moderate"/>
+      <xs:enumeration value="Minor"/>
+      <xs:enumeration value="Unknown"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="certainty">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="Observed"/>
+      <xs:enumeration value="Likely"/>
+      <xs:enumeration value="Possible"/>
+      <xs:enumeration value="Unlikely"/>
+      <xs:enumeration value="Unknown"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="polygonText">
+    <xs:restriction base="xs:string">
+      <xs:maxLength value="8000"/>
+      <xs:pattern value="-?\d+(\.\d+)?,-?\d+(\.\d+)?( -?\d+(\.\d+)?,-?\d+(\.\d+)?){3,255}"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:complexType name="polygon">
+    <xs:simpleContent>
+      <xs:extension base="a:polygonText">
+        <xs:attribute name="order" use="required">
+          <xs:simpleType>
+            <xs:restriction base="xs:string">
+              <xs:enumeration value="x,y"/>
+            </xs:restriction>
+          </xs:simpleType>
+        </xs:attribute>
+      </xs:extension>
+    </xs:simpleContent>
+  </xs:complexType>
+
+  <xs:complexType name="area">
+    <xs:sequence>
+      <xs:element name="polygon" type="a:polygon"/>
+    </xs:sequence>
+    <xs:attribute name="description" type="a:shortText" use="required"/>
+    <xs:attribute name="crs" use="required">
+      <xs:simpleType>
+        <xs:restriction base="xs:string">
+          <xs:enumeration value="LOCAL_METRES"/>
+        </xs:restriction>
+      </xs:simpleType>
+    </xs:attribute>
+  </xs:complexType>
+
+  <xs:element name="alert">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="identifier" type="a:identifier"/>
+        <xs:element name="sender" type="a:identifier"/>
+        <xs:element name="sent" type="a:utcDateTime"/>
+        <xs:element name="status" type="a:status"/>
+        <xs:element name="messageType" type="a:messageType"/>
+        <xs:element name="scope" type="a:scope"/>
+        <xs:element name="event" type="a:shortText"/>
+        <xs:element name="urgency" type="a:urgency"/>
+        <xs:element name="severity" type="a:severity"/>
+        <xs:element name="certainty" type="a:certainty"/>
+        <xs:element name="language">
+          <xs:simpleType>
+            <xs:restriction base="xs:string">
+              <xs:enumeration value="en"/>
+            </xs:restriction>
+          </xs:simpleType>
+        </xs:element>
+        <xs:element name="headline" type="a:shortText"/>
+        <xs:element name="description" type="a:longText" minOccurs="0"/>
+        <xs:element name="instruction" type="a:requiredLongText"/>
+        <xs:element name="effective" type="a:utcDateTime"/>
+        <xs:element name="expires" type="a:utcDateTime"/>
+        <xs:element name="area" type="a:area"/>
+      </xs:sequence>
+      <xs:attribute name="schemaVersion" use="required">
+        <xs:simpleType>
+          <xs:restriction base="xs:string">
+            <xs:pattern value="\d+\.\d+"/>
+          </xs:restriction>
+        </xs:simpleType>
+      </xs:attribute>
+    </xs:complexType>
+  </xs:element>
+</xs:schema>

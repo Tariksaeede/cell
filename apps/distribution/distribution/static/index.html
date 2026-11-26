@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Receiver client</title>
+<style>
+  :root { --bg:#0e1319; --ink:#eef2f6; --muted:#93a1b0; --line:#2b3642; --accent:#6ea8ff; --alert:#b3261e; --ok:#5fd08e; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; background: var(--bg); color: var(--ink); font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  #setup { max-width: 380px; margin: 12vh auto; padding: 22px; border: 1px solid var(--line); border-radius: 10px; }
+  #setup h1 { font-size: 19px; margin: 0 0 6px; } #setup p { color: var(--muted); font-size: 13px; }
+  input, button { font: inherit; width: 100%; padding: 9px 10px; border-radius: 6px; border: 1px solid var(--line); background: #18212b; color: var(--ink); margin-top: 8px; }
+  button { background: var(--accent); color: #0b1420; font-weight: 600; cursor: pointer; border-color: var(--accent); }
+  #stage { position: fixed; inset: 0; display: none; overflow: hidden; }
+  #status { position: fixed; top: 8px; right: 10px; font-size: 11px; color: var(--muted); z-index: 5; background: rgba(0,0,0,.45); padding: 3px 8px; border-radius: 999px; }
+  #status.live::before { content: "● "; color: var(--ok); } #status.down::before { content: "● "; color: var(--alert); }
+  /* Normal content */
+  #normal { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; }
+  #normal video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .placeholder { position: absolute; inset: 0; display: grid; place-items: center;
+    background: linear-gradient(120deg, #12324f, #1d5a52, #3a2a63, #12324f); background-size: 300% 300%; animation: drift 18s ease infinite; }
+  .placeholder div { background: rgba(0,0,0,.4); padding: 14px 22px; border-radius: 10px; }
+  .placeholder small { display: block; color: var(--muted); margin-top: 4px; }
+  @keyframes drift { 0% { background-position: 0 50%; } 50% { background-position: 100% 50%; } 100% { background-position: 0 50%; } }
+  @media (prefers-reduced-motion: reduce) { .placeholder { animation: none; } }
+  /* Warning */
+  #warning { position: absolute; left: 0; right: 0; bottom: 0; display: none; background: var(--alert); color: #fff; padding: 22px 28px; z-index: 3; box-shadow: 0 -8px 30px rgba(0,0,0,.5); }
+  #warning.full { top: 0; display: none; align-content: center; }
+  #warning .tag { font-size: 12px; letter-spacing: .12em; font-weight: 700; background: #fff; color: var(--alert); display: inline-block; padding: 2px 8px; border-radius: 4px; }
+  #warning h2 { font-size: clamp(22px, 4vw, 44px); margin: 10px 0 6px; }
+  #warning p { font-size: clamp(16px, 2.4vw, 28px); margin: 0 0 8px; }
+  #warning .meta { font-size: 13px; opacity: .85; }
+  body.alerting #warning { display: block; } body.alerting #warning.full { display: grid; }
+</style>
+</head>
+<body>
+<form id="setup" autocomplete="off">
+  <h1>Receiver client</h1>
+  <p>Paste the receiver token issued on Computer 2 for this TV, radio or phone. Pressing the button also allows this page to play sound.</p>
+  <input id="token" type="password" placeholder="Receiver token" required aria-label="Receiver token">
+  <button>Connect and enable media</button>
+  <p id="setup-error" role="alert" style="color:#ff8a80"></p>
+</form>
+
+<div id="stage">
+  <div id="status" class="down">connecting</div>
+  <div id="normal"></div>
+  <div id="warning" role="alert" aria-live="assertive">
+    <span class="tag" id="w-tag">TEST</span>
+    <h2 id="w-headline"></h2>
+    <p id="w-instruction"></p>
+    <div class="meta" id="w-meta"></div>
+  </div>
+</div>
+
+<script>
+"use strict";
+// Receiver client for the simulated TV, radio and (interim) phone-app channels.
+// It only ever holds its own receiver token: no operator session, no keys.
+const $ = (id) => document.getElementById(id);
+const MEDIA = { programmeVideo: "media/programme.mp4", programmeAudio: "media/programme.mp3", announcement: "media/announcement.mp3" };
+let token = sessionStorage.getItem("receiver_token") || "";
+let socket = null, retry = 0, kind = null, clockOffset = 0, shown = null, expiryTimer = null;
+let audioCtx = null, programme = null, announcement = null, toneTimer = null;
+
+$("setup").addEventListener("submit", (event) => {
+  event.preventDefault();
+  token = $("token").value.trim();
+  sessionStorage.setItem("receiver_token", token);
+  audioCtx = new (window.AudioContext || window.webkitAudioContext)();   // created inside a user gesture
+  start();
+});
+
+function start() {
+  $("setup").style.display = "none";
+  $("stage").style.display = "block";
+  connect();
+}
+
+function setStatus(text, live) {
+  $("status").textContent = text;
+  $("status").className = live ? "live" : "down";
+}
+
+function connect() {
+  const scheme = location.protocol === "https:" ? "wss" : "ws";
+  socket = new WebSocket(`${scheme}://${location.host}/clients/events`);
+  socket.onopen = () => socket.send(JSON.stringify({ type: "auth", token }));
+  socket.onmessage = (message) => handle(JSON.parse(message.data));
+  socket.onclose = (event) => {
+    if (event.code === 4401) {                       // token rejected: go back to setup
+      sessionStorage.removeItem("receiver_token");
+      $("stage").style.display = "none";
+      $("setup").style.display = "block";
+      $("setup-error").textContent = "That token was not accepted.";
+      return;
+    }
+    setStatus("disconnected, retrying", false);
+    retry = Math.min(retry + 1, 6);
+    setTimeout(connect, 500 * 2 ** retry);            // bounded backoff
+  };
+}
+
+function handle(message) {
+  if (message.type === "hello") {
+    retry = 0;
+    kind = message.kind;
+    clockOffset = Date.parse(message.server_time) - Date.now();
+    setStatus(`${message.receiver_id} · simulated cell ${message.cell_id}`, true);
+    document.title = `${message.receiver_id} receiver`;
+    if (!$("normal").hasChildNodes()) buildNormal();
+    return;
+  }
+  if (message.type !== "event") return;
+  if (message.event_type === "client.show") show(message);
+  if (message.event_type === "client.clear") clear(message);
+}
+
+const serverNow = () => Date.now() + clockOffset;
+
+function show(event) {
+  const remaining = Date.parse(event.expires_at) - serverNow();
+  if (remaining <= 0) return;                          // never display expired content
+  const already = shown && shown.event_id === event.event_id;
+  shown = event;
+  const c = event.content;
+  $("w-tag").textContent = `${c.status.toUpperCase()} · ${c.severity} · ${c.urgency}`;
+  $("w-headline").textContent = c.headline;
+  $("w-instruction").textContent = c.instruction;
+  $("w-meta").textContent = `${c.event} · ${c.area_description} · Ref ${c.identifier} · valid until ${event.expires_at.slice(11, 16)} UTC`;
+  $("warning").className = kind === "tv" ? "" : "full"; // TV keeps the programme visible under an overlay
+  document.body.classList.add("alerting");
+  if (!already) interruptAudio();
+  clearTimeout(expiryTimer);
+  expiryTimer = setTimeout(() => restore(), remaining); // local expiry even if the server goes away
+  // Report 'displayed' only after the browser has actually painted the warning.
+  requestAnimationFrame(() => requestAnimationFrame(() => receipt(event.event_id, "displayed")));
+}
+
+function clear(event) {
+  if (shown && shown.run_id !== event.run_id) return;
+  restore();
+  receipt(event.event_id, "cleared");
+}
+
+function restore() {
+  clearTimeout(expiryTimer);
+  shown = null;
+  document.body.classList.remove("alerting");
+  resumeAudio();
+}
+
+function receipt(eventId, type) {
+  fetch("/clients/receipts", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ event_id: eventId, receipt: type }),
+  }).catch(() => {});                                   // a lost receipt is visible on the dashboard as 'no receipt'
+}
+
+// ---- normal programme and announcement -------------------------------------
+function buildNormal() {
+  const normal = $("normal");
+  const label = { tv: "Normal programme", radio: "Radio programme on air", phone: "No active warning" }[kind] || "Idle";
+  const placeholder = document.createElement("div");
+  placeholder.className = "placeholder";
+  placeholder.innerHTML = `<div><strong>${label}</strong><small id="media-note"></small></div>`;
+  normal.appendChild(placeholder);
+  if (kind === "tv") {
+    const video = document.createElement("video");
+    video.src = MEDIA.programmeVideo; video.loop = true; video.muted = true; video.playsInline = true;
+    video.addEventListener("canplay", () => { placeholder.style.display = "none"; video.play().catch(() => {}); });
+    video.addEventListener("error", () => { video.remove(); $("media-note").textContent = "placeholder: no local video packaged"; });
+    normal.prepend(video);
+  }
+  if (kind === "radio") {
+    programme = new Audio(MEDIA.programmeAudio);
+    programme.loop = true;
+    programme.addEventListener("error", () => { programme = null; $("media-note").textContent = "placeholder: no local audio packaged"; });
+    programme.play().catch(() => {});
+  }
+  if (kind === "radio" || kind === "tv") {
+    announcement = new Audio(MEDIA.announcement);
+    announcement.addEventListener("error", () => { announcement = null; });
+  }
+}
+
+function attentionTone() {                              // used when no prerecorded announcement is packaged
+  if (!audioCtx) return;
+  const beep = () => {
+    const osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
+    osc.frequency.value = 880; gain.gain.value = 0.08;
+    osc.connect(gain).connect(audioCtx.destination);
+    osc.start(); osc.stop(audioCtx.currentTime + 0.25);
+  };
+  beep();
+  toneTimer = setInterval(beep, 1500);
+}
+
+function interruptAudio() {
+  if (kind === "phone") return;
+  if (programme) programme.pause();
+  if (announcement) { announcement.currentTime = 0; announcement.play().catch(() => attentionTone()); }
+  else attentionTone();
+}
+
+function resumeAudio() {
+  clearInterval(toneTimer);
+  if (announcement) announcement.pause();
+  if (programme) programme.play().catch(() => {});
+}
+
+if (token) {                                            // page reload: reconnect; sound needs a new gesture
+  $("token").value = token;
+}
+</script>
+</body>
+</html>

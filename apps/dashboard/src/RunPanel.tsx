@@ -1,0 +1,217 @@
+import { useEffect, useRef, useState } from "react";
+import { api, ApiError } from "./api";
+import type { AlertSummary, Preview, RunStatus, Scenario } from "./types";
+import { CHANNELS } from "./types";
+
+interface Props {
+  alert: AlertSummary | null;
+  scenario: Scenario | null;
+  onApiError: (e: unknown) => void;
+  onPreview: (p: Preview | null, disabled: string[]) => void;
+  onStatus: (s: RunStatus | null) => void;
+}
+
+const ACTIVE = ["accepted", "running"];
+
+export function RunPanel({ alert, scenario, onApiError, onPreview, onStatus }: Props) {
+  const [channels, setChannels] = useState<string[]>(CHANNELS.map((c) => c.id));
+  const [disabled, setDisabled] = useState<string[]>([]);
+  const [smsMode, setSmsMode] = useState<"mock" | "real">("mock");
+  const [confirmReal, setConfirmReal] = useState(false);
+  const [preview, setPreview] = useState<Preview | null>(null);
+  const [error, setError] = useState("");
+  const [runId, setRunId] = useState<string | null>(null);
+  const [status, setStatus] = useState<{ status: RunStatus | null; stale: boolean; dispatch_state: string } | null>(null);
+  // One key per intended run: a retry after a network failure reuses it and therefore the run ID.
+  const idempotencyKey = useRef<string>(crypto.randomUUID());
+
+  const request = { alert_id: alert?.id, channels, sms_mode: smsMode, disabled_cells: disabled };
+
+  // Any change to the planned run invalidates the preview and the real-SMS confirmation.
+  useEffect(() => {
+    setPreview(null);
+    setConfirmReal(false);
+    idempotencyKey.current = crypto.randomUUID();
+    onPreview(null, disabled);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [alert?.id, channels.join(), smsMode, disabled.join()]);
+
+  // After a page refresh, pick up the most recent accepted run again. Reading it has no side effects.
+  useEffect(() => {
+    api("GET", "/api/runs")
+      .then((r) => {
+        const latest = r.runs.find((x: any) => x.dispatch_state === "accepted");
+        if (latest) setRunId((current) => current ?? latest.run_id);
+      })
+      .catch(onApiError);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Status polling reads only; it never causes outputs or SMS.
+  useEffect(() => {
+    if (!runId) return;
+    let stop = false;
+    async function poll() {
+      try {
+        const result = await api("GET", `/api/runs/${runId}`);
+        if (stop) return;
+        setStatus(result);
+        onStatus(result.status);
+      } catch (err) {
+        onApiError(err);
+      }
+    }
+    poll();
+    const timer = setInterval(poll, 1000);
+    return () => { stop = true; clearInterval(timer); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [runId]);
+
+  async function doPreview() {
+    setError("");
+    try {
+      const p = await api<Preview>("POST", "/api/runs/preview", request);
+      setPreview(p);
+      onPreview(p, disabled);
+    } catch (err) {
+      setError((err as ApiError).message);
+      onApiError(err);
+    }
+  }
+
+  async function launch() {
+    setError("");
+    try {
+      const result = await api("POST", "/api/runs", { ...request, confirm_real_sms: confirmReal },
+        { "Idempotency-Key": idempotencyKey.current });
+      setRunId(result.run_id);
+      idempotencyKey.current = crypto.randomUUID();
+      setPreview(null);
+    } catch (err) {
+      const e = err as ApiError;
+      setError(e.code === "run_active" ? "Another run is active. Stop it or wait for it to expire." : e.message);
+      onApiError(e);
+    }
+  }
+
+  const toggle = (list: string[], set: (v: string[]) => void, id: string) =>
+    set(list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
+  const run = status?.status?.run;
+  const running = !!run && ACTIVE.includes(run.state);
+  const smsSelected = channels.includes("sms");
+  const realBlocked = smsMode === "real" && smsSelected && (!preview?.sms?.real_available || !confirmReal);
+
+  return (
+    <section className="panel">
+      <h2>Run</h2>
+      {!alert && <p className="muted">Select a validated alert from the history to plan a run.</p>}
+      {alert && alert.status !== "valid" && <p className="error">This alert is {alert.status} and cannot start a run.</p>}
+      {alert && alert.status === "valid" && (
+        <>
+          <p><strong>{alert.identifier}</strong> <span className="muted small">· {alert.headline}</span></p>
+          <fieldset>
+            <legend>Output channels</legend>
+            {CHANNELS.map((c) => (
+              <label key={c.id} className="check"><input type="checkbox" checked={channels.includes(c.id)} onChange={() => toggle(channels, setChannels, c.id)} />{c.label}</label>
+            ))}
+          </fieldset>
+          <fieldset>
+            <legend>Simulated cell outages for this run</legend>
+            <div className="chips">
+              {scenario?.cells.map((c) => (
+                <label key={c.id} className="check"><input type="checkbox" checked={disabled.includes(c.id)} onChange={() => toggle(disabled, setDisabled, c.id)} />{c.id}</label>
+              ))}
+            </div>
+          </fieldset>
+          {smsSelected && (
+            <fieldset>
+              <legend>SMS mode</legend>
+              <label className="check"><input type="radio" checked={smsMode === "mock"} onChange={() => setSmsMode("mock")} />Mock (no message leaves this lab)</label>
+              <label className="check"><input type="radio" checked={smsMode === "real"} onChange={() => setSmsMode("real")} />Real SMS to the allowlisted test phone</label>
+            </fieldset>
+          )}
+          <button onClick={doPreview}>Preview</button>
+
+          {preview && (
+            <div className="preview">
+              <p>Selected cells: <strong>{preview.selected_cells.join(", ") || "none"}</strong>
+                {preview.selected_cells.length !== preview.operational_cells.length && <> · operational: <strong>{preview.operational_cells.join(", ") || "none"}</strong></>}</p>
+              <ul className="plain">
+                {Object.entries(preview.channels).map(([channel, c]) => (
+                  <li key={channel}>{channel}: {c.eligible.length} eligible{c.missed_by_outage.length > 0 && `, ${c.missed_by_outage.length} missed by outage`}</li>
+                ))}
+              </ul>
+              {preview.billboard && <p className="small">Billboard text{preview.billboard.shortened && " (shortened)"}: <code>{preview.billboard.text}</code></p>}
+              {preview.sms && (
+                <div className={preview.sms.mode === "real" ? "sms real" : "sms"}>
+                  <p><span className={`badge ${preview.sms.mode === "real" ? "rejected" : "valid"}`}>{preview.sms.mode === "real" ? "REAL SMS" : "MOCK SMS"}</span>
+                    {" "}to {preview.sms.recipients.filter((r) => r.eligible).map((r) => r.recipient).join(", ") || "no eligible recipient"}</p>
+                  <pre>{preview.sms.body}</pre>
+                  <p className="muted small">{preview.sms.length} characters{preview.sms.shortened && " · instruction was shortened"}</p>
+                  {preview.sms.mode === "real" && !preview.sms.real_available && <p className="error">Real SMS is unavailable: {preview.sms.real_unavailable_reason}</p>}
+                  {preview.sms.mode === "real" && preview.sms.real_available && (
+                    <label className="check"><input type="checkbox" checked={confirmReal} onChange={(e) => setConfirmReal(e.target.checked)} />
+                      I confirm sending this real SMS for this run. A submitted SMS cannot be recalled.</label>
+                  )}
+                </div>
+              )}
+              {preview.warnings.length > 0 && (
+                <ul className="warnings">{preview.warnings.map((w, i) => <li key={i}>{w.channel ?? "run"}: {w.code.replace(/_/g, " ")}</li>)}</ul>
+              )}
+              <button className="primary" disabled={realBlocked} onClick={launch}>Start run</button>
+            </div>
+          )}
+        </>
+      )}
+      {error && <p className="error" role="alert">{error}</p>}
+
+      {runId && status && (
+        <div className="run-status">
+          <h2>Run status</h2>
+          {status.dispatch_state !== "accepted" && <p className="error">Dispatch: {status.dispatch_state}</p>}
+          {status.stale && <p className="error">Computer 2 is not reachable. Showing the last known status.</p>}
+          {run && (
+            <>
+              <p><span className={`badge ${running ? "valid" : "expired"}`}>{run.summary ?? run.state}</span> {run.alert_identifier}
+                <span className="muted small"> · expires {run.expires_at.slice(11, 19)} UTC · SMS {run.sms_mode}</span></p>
+              {running && <button onClick={() => api("POST", `/api/runs/${runId}/stop`).catch((e) => { setError(e.message); onApiError(e); })}>Stop run (local)</button>}
+              {run.metrics && (
+                <p className="small">Target coverage {fmt(run.metrics.target_area_coverage)} · receiver reach {fmt(run.metrics.receiver_reach)} · outside-target fraction {fmt(run.metrics.outside_target_fraction)}</p>
+              )}
+              <table>
+                <thead><tr><th>Channel</th><th>Target</th><th>State</th><th>Evidence</th></tr></thead>
+                <tbody>
+                  {status.status!.deliveries.map((d) => (
+                    <tr key={d.channel + d.target_id}>
+                      <td>{d.channel}</td><td>{d.channel === "sms" ? "recipient" : d.target_id}</td>
+                      <td><span className={`state ${d.state}`}>{d.state}</span>{d.error_code && <span className="muted small"> {d.error_code.replace(/_/g, " ")}</span>}</td>
+                      <td className="small">{d.evidence?.replace(/_/g, " ") ?? (["attempted", "pending"].includes(d.state) ? "none yet" : "—")}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {status.status!.sms_jobs.map((j, i) => (
+                <p key={i} className="small">SMS to {j.recipient}: <strong>{j.state}</strong> ({j.mode})
+                  {j.provider_message_id && ` · provider ID ${j.provider_message_id}`}
+                  {j.needs_review && " · needs operator review; not resent automatically"}
+                  {j.mode === "real" && " · provider status is not proof of receipt; record what the phone shows"}</p>
+              ))}
+              <details>
+                <summary>Event log ({status.status!.events.length})</summary>
+                <ol className="events">
+                  {status.status!.events.map((e) => (
+                    <li key={e.sequence}><code>{e.at.slice(11, 23)}</code> {e.event_type} {e.receiver_id ?? ""} <span className="muted">{e.status}{e.error_code ? ` · ${e.error_code}` : ""}{e.duration_ms != null ? ` · ${e.duration_ms} ms` : ""}</span></li>
+                  ))}
+                </ol>
+              </details>
+            </>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function fmt(value: number | null | undefined): string {
+  return value == null ? "n/a" : `${Math.round(value * 100)}%`;
+}

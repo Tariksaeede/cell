@@ -1,0 +1,329 @@
+{
+  "scenario_id": "campus-grid",
+  "review_status": "Expected values were derived by hand from the grid geometry, independently of the selection code. They still need review and sign-off by the students.",
+  "fixtures": [
+    {
+      "id": "GEO-01",
+      "title": "Target fully inside one cell",
+      "target": [
+        [
+          210,
+          10
+        ],
+        [
+          290,
+          10
+        ],
+        [
+          290,
+          90
+        ],
+        [
+          210,
+          90
+        ],
+        [
+          210,
+          10
+        ]
+      ],
+      "disabled_cells": [],
+      "expected": {
+        "selected_cells": [
+          "C3"
+        ],
+        "operational_cells": [
+          "C3"
+        ],
+        "eligible_receivers": [
+          "VM-05"
+        ],
+        "missed_by_outage": [],
+        "outside_target_receptions": [],
+        "sms_eligible_receivers": [],
+        "target_area_coverage": 1.0,
+        "outside_target_fraction": 0.36,
+        "receiver_reach": 1.0
+      }
+    },
+    {
+      "id": "GEO-02",
+      "title": "Target spans several cells",
+      "target": [
+        [
+          150,
+          50
+        ],
+        [
+          250,
+          50
+        ],
+        [
+          250,
+          150
+        ],
+        [
+          150,
+          150
+        ],
+        [
+          150,
+          50
+        ]
+      ],
+      "disabled_cells": [],
+      "expected": {
+        "selected_cells": [
+          "C2",
+          "C3",
+          "C5",
+          "C6"
+        ],
+        "operational_cells": [
+          "C2",
+          "C3",
+          "C5",
+          "C6"
+        ],
+        "eligible_receivers": [
+          "BILLBOARD-1",
+          "PHONE-1",
+          "RADIO-1",
+          "TV-1",
+          "VM-03",
+          "VM-04",
+          "VM-05",
+          "VM-07",
+          "VM-09"
+        ],
+        "missed_by_outage": [],
+        "outside_target_receptions": [
+          "BILLBOARD-1",
+          "PHONE-1",
+          "RADIO-1",
+          "TV-1",
+          "VM-03",
+          "VM-07",
+          "VM-09"
+        ],
+        "sms_eligible_receivers": [
+          "PHONE-1"
+        ],
+        "target_area_coverage": 1.0,
+        "outside_target_fraction": 0.75,
+        "receiver_reach": 1.0
+      }
+    },
+    {
+      "id": "GEO-03",
+      "title": "Target touches a cell boundary",
+      "target": [
+        [
+          300,
+          20
+        ],
+        [
+          350,
+          20
+        ],
+        [
+          350,
+          80
+        ],
+        [
+          300,
+          80
+        ],
+        [
+          300,
+          20
+        ]
+      ],
+      "disabled_cells": [],
+      "expected": {
+        "selected_cells": [
+          "C3"
+        ],
+        "operational_cells": [
+          "C3"
+        ],
+        "eligible_receivers": [
+          "VM-05"
+        ],
+        "missed_by_outage": [],
+        "outside_target_receptions": [
+          "VM-05"
+        ],
+        "sms_eligible_receivers": [],
+        "target_area_coverage": 0.0,
+        "outside_target_fraction": 1.0,
+        "receiver_reach": null
+      }
+    },
+    {
+      "id": "GEO-04",
+      "title": "Target outside all coverage",
+      "target": [
+        [
+          400,
+          400
+        ],
+        [
+          450,
+          400
+        ],
+        [
+          450,
+          450
+        ],
+        [
+          400,
+          450
+        ],
+        [
+          400,
+          400
+        ]
+      ],
+      "disabled_cells": [],
+      "expected": {
+        "selected_cells": [],
+        "operational_cells": [],
+        "eligible_receivers": [],
+        "missed_by_outage": [],
+        "outside_target_receptions": [],
+        "sms_eligible_receivers": [],
+        "target_area_coverage": 0.0,
+        "outside_target_fraction": null,
+        "receiver_reach": null
+      }
+    },
+    {
+      "id": "GEO-05",
+      "title": "One selected cell unavailable",
+      "target": [
+        [
+          150,
+          50
+        ],
+        [
+          250,
+          50
+        ],
+        [
+          250,
+          150
+        ],
+        [
+          150,
+          150
+        ],
+        [
+          150,
+          50
+        ]
+      ],
+      "disabled_cells": [
+        "C2"
+      ],
+      "expected": {
+        "selected_cells": [
+          "C2",
+          "C3",
+          "C5",
+          "C6"
+        ],
+        "operational_cells": [
+          "C3",
+          "C5",
+          "C6"
+        ],
+        "eligible_receivers": [
+          "VM-05",
+          "VM-07",
+          "VM-09"
+        ],
+        "missed_by_outage": [
+          "BILLBOARD-1",
+          "PHONE-1",
+          "RADIO-1",
+          "TV-1",
+          "VM-03",
+          "VM-04"
+        ],
+        "outside_target_receptions": [
+          "VM-07",
+          "VM-09"
+        ],
+        "sms_eligible_receivers": [],
+        "target_area_coverage": 0.75,
+        "outside_target_fraction": 0.75,
+        "receiver_reach": 0.5
+      }
+    },
+    {
+      "id": "GEO-06",
+      "title": "Receiver outside target in selected cell; another in unselected cell",
+      "target": [
+        [
+          110,
+          10
+        ],
+        [
+          125,
+          10
+        ],
+        [
+          125,
+          25
+        ],
+        [
+          110,
+          25
+        ],
+        [
+          110,
+          10
+        ]
+      ],
+      "disabled_cells": [],
+      "expected": {
+        "selected_cells": [
+          "C2"
+        ],
+        "operational_cells": [
+          "C2"
+        ],
+        "eligible_receivers": [
+          "BILLBOARD-1",
+          "PHONE-1",
+          "RADIO-1",
+          "TV-1",
+          "VM-03",
+          "VM-04"
+        ],
+        "missed_by_outage": [],
+        "outside_target_receptions": [
+          "BILLBOARD-1",
+          "PHONE-1",
+          "RADIO-1",
+          "TV-1",
+          "VM-03",
+          "VM-04"
+        ],
+        "sms_eligible_receivers": [
+          "PHONE-1"
+        ],
+        "target_area_coverage": 1.0,
+        "outside_target_fraction": 0.9775,
+        "receiver_reach": null,
+        "must_receive": [
+          "VM-04"
+        ],
+        "must_not_receive": [
+          "VM-05"
+        ]
+      }
+    }
+  ]
+}

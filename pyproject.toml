@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cell-broadcast-sim"
+version = "0.1.0"
+description = "Integrated Cell Broadcasting System for Emergency Communication - laboratory prototype"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.30",
+    "argon2-cffi>=23.1",
+    "pyotp>=2.9",
+    "cryptography>=42",
+    "shapely>=2.0",
+    "lxml>=5.0",
+    "httpx>=0.27",
+    "segno>=1.6",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+billboard = ["pyserial>=3.5"]
+
+[tool.setuptools.packages.find]
+where = ["packages/contracts", "apps/control_api", "apps/distribution"]
+
+[tool.setuptools.package-data]
+cbs_contracts = ["schema/*.xsd"]
+control_api = ["migrations/*.sql"]
+distribution = ["migrations/*.sql", "static/*.html"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["packages/contracts", "apps/control_api", "apps/distribution", "tests"]
