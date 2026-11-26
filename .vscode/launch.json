@@ -1,0 +1,86 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Computer 2 (distribution)",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/scripts/run.py",
+      "args": ["distribution"],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "justMyCode": true
+    },
+    {
+      "name": "Computer 1 (control)",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/scripts/run.py",
+      "args": ["control"],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "justMyCode": true
+    },
+    {
+      "name": "Create admin account",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "control_api.cli",
+      "args": ["create-admin", "--username", "${input:username}"],
+      "cwd": "${workspaceFolder}",
+      "envFile": "${workspaceFolder}/.env.control",
+      "console": "integratedTerminal"
+    },
+    {
+      "name": "Enroll billboard / TV / radio screen",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "distribution.cli",
+      "args": ["enroll-client", "--receiver", "${input:receiver}"],
+      "cwd": "${workspaceFolder}",
+      "envFile": "${workspaceFolder}/.env.distribution",
+      "console": "integratedTerminal"
+    },
+    {
+      "name": "SMS gateway check (sends nothing)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "distribution.cli",
+      "args": ["sms-gateway-check"],
+      "cwd": "${workspaceFolder}",
+      "envFile": "${workspaceFolder}/.env.distribution",
+      "console": "integratedTerminal"
+    },
+    {
+      "name": "Send ONE real test SMS",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "distribution.cli",
+      "args": ["sms-test", "--recipient", "${input:recipient}"],
+      "cwd": "${workspaceFolder}",
+      "envFile": "${workspaceFolder}/.env.distribution",
+      "console": "integratedTerminal"
+    },
+    {
+      "name": "Run all tests",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "pytest",
+      "args": ["-q"],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal"
+    }
+  ],
+  "compounds": [
+    {
+      "name": "Both computers",
+      "configurations": ["Computer 2 (distribution)", "Computer 1 (control)"],
+      "stopAll": true
+    }
+  ],
+  "inputs": [
+    {"id": "username", "type": "promptString", "description": "Admin username"},
+    {"id": "receiver", "type": "pickString", "description": "Screen to enroll", "options": ["BILLBOARD-1", "TV-1", "RADIO-1"]},
+    {"id": "recipient", "type": "promptString", "description": "Recipient label or ID (as added in the dashboard)"}
+  ]
+}
