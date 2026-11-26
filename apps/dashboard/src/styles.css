@@ -41,7 +41,7 @@ legend { font-size: 12px; color: var(--muted); padding: 0 4px; }
 .steps li::before { counter-increment: step; content: counter(step) ". "; }
 .steps .current { color: var(--ink); font-weight: 600; } .steps .done { color: var(--ok); }
 .qr { background: #fff; padding: 8px; border-radius: 6px; width: fit-content; margin: 0 auto; }
-.qr svg { display: block; width: 180px; height: 180px; }
+.qr svg { display: block; width: 280px; height: 280px; max-width: 70vw; max-height: 70vw; }
 input.code { font-size: 20px; letter-spacing: 6px; text-align: center; }
 .codes { columns: 2; font-size: 13px; }
 

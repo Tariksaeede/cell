@@ -325,7 +325,7 @@ def mfa_enroll(request: Request, challenge: Session = Depends(preauth_session),
         )
         audit(db, ctx, "auth.mfa_enroll", "started", actor=challenge.user_id, correlation=correlation_id(request))
     uri = security.provisioning_uri(secret, challenge.username, ctx.settings.issuer)
-    qr_svg = segno.make(uri, error="m").svg_inline(scale=5, border=2)
+    qr_svg = segno.make(uri, error="l").svg_inline(scale=8, border=4, dark="#000", light="#fff")
     return {"otpauth_uri": uri, "secret": secret, "qr_svg": qr_svg}
 
 
