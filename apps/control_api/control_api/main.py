@@ -17,9 +17,27 @@ from . import admin, alerts, auth, runs
 from .config import Settings
 from .core import ApiError, Context
 from .distribution_client import DistributionClient, build_http_client
+from .otp import ConsoleOTPDelivery, EmailOTPDelivery, OTPDeliveryService, SmsOTPDelivery
 
 
-def create_app(settings: Settings, *, distribution: DistributionClient | None = None, clock=None) -> FastAPI:
+def otp_delivery_from(settings: Settings) -> OTPDeliveryService | None:
+    """[EN] Delivery service for the configured second factor; None for TOTP.
+    [TR] Ayarlı ikinci faktör için teslim servisi; TOTP için None."""
+    if settings.mfa_method == "email":
+        smtp = settings.smtp
+        return EmailOTPDelivery(host=smtp["host"], port=int(smtp.get("port", 587)), username=smtp.get("username", ""),
+                                password=smtp.get("password", ""), sender=smtp["sender"],
+                                starttls=bool(smtp.get("starttls", True)))
+    if settings.mfa_method == "sms":
+        from cbs_sms.dispatchers import build_dispatcher
+        return SmsOTPDelivery(build_dispatcher(settings.otp_sms_dispatcher, settings.otp_sms_options))
+    if settings.mfa_method == "console":
+        return ConsoleOTPDelivery()
+    return None
+
+
+def create_app(settings: Settings, *, distribution: DistributionClient | None = None, clock=None,
+               otp_delivery: OTPDeliveryService | None = None) -> FastAPI:
     Path(settings.db_path).parent.mkdir(parents=True, exist_ok=True)
     conn = dbutil.connect(settings.db_path)
     dbutil.migrate(conn, "control_api")
@@ -32,7 +50,8 @@ def create_app(settings: Settings, *, distribution: DistributionClient | None = 
 
     # Interactive API docs are off: they are not needed on the demo LAN.
     app = FastAPI(title="CBS control API", version=SOFTWARE_VERSION, docs_url=None, redoc_url=None, openapi_url=None)
-    ctx = Context(settings=settings, distribution=distribution)
+    ctx = Context(settings=settings, distribution=distribution,
+                  otp_delivery=otp_delivery if otp_delivery is not None else otp_delivery_from(settings))
     if clock is not None:
         ctx.clock = clock
     app.state.ctx = ctx

@@ -26,6 +26,8 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     create = sub.add_parser("create-admin", help="create an administrator account")
     create.add_argument("--username", required=True)
+    create.add_argument("--email", help="needed when auth.mfa_method is email")
+    create.add_argument("--phone", help="needed when auth.mfa_method is sms, e.g. +905551234567")
     args = parser.parse_args(argv)
 
     try:
@@ -43,12 +45,14 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     try:
         with transaction(conn):
-            user_id = auth.create_user(conn, ctx, args.username, password, "administrator")
+            user_id = auth.create_user(conn, ctx, args.username, password, "administrator", args.email, args.phone)
             audit(conn, ctx, "user.create", "ok", target=user_id, detail={"role": "administrator", "via": "cli"})
     except ApiError as exc:
         print(f"error: {exc.message}", file=sys.stderr)
         return 1
-    print(f"administrator '{args.username}' created; TOTP enrollment happens at first login")
+    follow_up = ("TOTP enrollment happens at first login" if settings.mfa_method == "totp"
+                 else f"login codes will be sent by {settings.mfa_method}")
+    print(f"administrator '{args.username}' created; {follow_up}")
     return 0
 
 

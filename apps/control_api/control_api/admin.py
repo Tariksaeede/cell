@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from cbs_contracts.db import transaction
+from cbs_sms.phone import mask_phone
 
 from . import auth
 from .core import ApiError, Context, Session, audit, correlation_id, get_ctx, get_db, require
@@ -22,11 +23,15 @@ class NewUser(BaseModel):
     username: str = Field(min_length=1, max_length=64)
     password: str = Field(min_length=1, max_length=256)
     role: str = Field(pattern="^(operator|administrator)$")
+    email: str | None = Field(default=None, max_length=254)        # [EN] for email codes | [TR] e-posta kodları için
+    phone_e164: str | None = Field(default=None, max_length=24)    # [EN] for SMS codes | [TR] SMS kodları için
 
 
 class UserPatch(BaseModel):
     disabled: bool | None = None
     role: str | None = Field(default=None, pattern="^(operator|administrator)$")
+    email: str | None = Field(default=None, max_length=254)
+    phone_e164: str | None = Field(default=None, max_length=24)
 
 
 class MfaReset(BaseModel):
@@ -59,20 +64,26 @@ def _guard_last_admin(db: sqlite3.Connection, user: sqlite3.Row) -> None:
 
 
 @router.get("/users")
-def list_users(db: sqlite3.Connection = Depends(get_db), _: Session = Depends(require("users:manage"))) -> dict:
+def list_users(db: sqlite3.Connection = Depends(get_db), ctx: Context = Depends(get_ctx),
+               _: Session = Depends(require("users:manage"))) -> dict:
     rows = db.execute(
-        "SELECT u.id, u.username, u.role, u.disabled, u.created_at,"
+        "SELECT u.id, u.username, u.role, u.disabled, u.created_at, u.email, u.phone_e164,"
         " EXISTS (SELECT 1 FROM mfa_credentials m WHERE m.user_id = u.id AND m.confirmed_at IS NOT NULL) AS mfa"
         " FROM users u ORDER BY u.username"
     ).fetchall()
-    return {"users": [{**dict(r), "disabled": bool(r["disabled"]), "mfa": bool(r["mfa"])} for r in rows]}
+    users = []
+    for r in rows:
+        user = {**dict(r), "disabled": bool(r["disabled"]), "mfa": bool(r["mfa"])}
+        user["phone_e164"] = mask_phone(r["phone_e164"]) if r["phone_e164"] else None
+        users.append(user)
+    return {"users": users, "mfa_method": ctx.settings.mfa_method}
 
 
 @router.post("/users", status_code=201)
 def create_user(body: NewUser, request: Request, db: sqlite3.Connection = Depends(get_db),
                 ctx: Context = Depends(get_ctx), session: Session = Depends(require("users:manage"))) -> dict:
     with transaction(db):
-        user_id = auth.create_user(db, ctx, body.username, body.password, body.role)
+        user_id = auth.create_user(db, ctx, body.username, body.password, body.role, body.email, body.phone_e164)
         audit(db, ctx, "user.create", "ok", actor=session.user_id, target=user_id,
               correlation=correlation_id(request), detail={"role": body.role})
     return {"id": user_id, "username": body.username, "role": body.role}
@@ -94,8 +105,17 @@ def patch_user(user_id: str, body: UserPatch, request: Request, db: sqlite3.Conn
                 _guard_last_admin(db, user)
             db.execute("UPDATE users SET role = ? WHERE id = ?", (body.role, user_id))
             changes["role"] = body.role
+        if body.email is not None or body.phone_e164 is not None:
+            email, phone = auth.normalize_contact(body.email if body.email is not None else user["email"],
+                                                  body.phone_e164 if body.phone_e164 is not None else user["phone_e164"])
+            if (email, phone) != (user["email"], user["phone_e164"]):
+                db.execute("UPDATE users SET email = ?, phone_e164 = ? WHERE id = ?", (email, phone, user_id))
+                # [EN] Only which fields changed is audited, never the values. [TR] Yalnızca değişen alanlar denetlenir, değerler asla.
+                changes["contact"] = sorted(k for k, old, new in (("email", user["email"], email),
+                                                                  ("phone", user["phone_e164"], phone)) if old != new)
         if changes:
-            # Disabling or changing a role ends every existing session for that account.
+            # [EN] Disabling, a role change or a contact change ends every existing session for that account.
+            # [TR] Devre dışı bırakma, rol veya iletişim değişikliği o hesabın tüm oturumlarını sonlandırır.
             auth.revoke_user_sessions(db, ctx, user_id)
             audit(db, ctx, "user.update", "ok", actor=session.user_id, target=user_id,
                   correlation=correlation_id(request), detail=changes)

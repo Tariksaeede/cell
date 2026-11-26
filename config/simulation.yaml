@@ -33,6 +33,15 @@ auth:
   challenge_max_failures: 5
   session_idle_minutes: 30
   session_absolute_hours: 8
+  email:                            # [EN] used when mfa_method is email | [TR] mfa_method email ise kullanılır
+    host: smtp.gmail.com            # [EN] login and app password go in .env.control | [TR] kullanıcı ve uygulama parolası .env.control'a
+    port: 587
+    starttls: true
+    sender: "GTU Emergency Sim <your.address@gmail.com>"
+  # [EN] With mfa_method sms, codes go through the sms.dispatcher configured below
+  #      (the same gateway phone). The operator's own phone must be a DIFFERENT phone.
+  # [TR] mfa_method sms ise kodlar aşağıda ayarlanan sms.dispatcher ile (aynı ağ
+  #      geçidi telefonu) gönderilir. Operatörün kendi telefonu FARKLI bir telefon olmalıdır.
 
 clients:
   event_poll_seconds: 0.2           # [EN] how often client sockets look for new events | [TR] istemci soketlerinin yeni olay kontrol sıklığı

@@ -48,7 +48,7 @@ class FakeClock:
 class System:
     """Everything a test needs, plus small helpers that keep tests readable."""
 
-    def __init__(self, tmp_path: Path, real_dispatcher=None, control_overrides=None, **dist_overrides):
+    def __init__(self, tmp_path: Path, real_dispatcher=None, control_overrides=None, otp_delivery=None, **dist_overrides):
         self.clock = FakeClock()
         self.payload_key = os.urandom(32)
         self.mock_sms = MockSMSDispatcher()
@@ -67,7 +67,7 @@ class System:
         )
         self.distribution_client = DistributionClient(self.dist, SERVICE_TOKEN)
         self.control_app = create_control_app(self.control_settings, distribution=self.distribution_client,
-                                              clock=self.clock)
+                                              clock=self.clock, otp_delivery=otp_delivery)
         self.secrets: dict[str, str] = {}
 
     # ---- accounts -------------------------------------------------------

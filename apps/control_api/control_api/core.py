@@ -43,6 +43,7 @@ class Context:
     settings: Settings
     distribution: object                       # control_api.distribution_client.DistributionClient
     clock: Callable[[], datetime] = utcnow
+    otp_delivery: object = None                # control_api.otp.OTPDeliveryService, None with TOTP
 
     def connect(self) -> sqlite3.Connection:
         return dbutil.connect(self.settings.db_path)
