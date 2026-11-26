@@ -2,10 +2,13 @@ import { FormEvent, useEffect, useState } from "react";
 import { api, ApiError, setCsrfToken } from "./api";
 import type { User } from "./types";
 
-type Step = "login" | "mfa_enroll" | "mfa_verify";
+type Step = "login" | "mfa_enroll" | "mfa_verify" | "otp_verify";
+type OtpInfo = { channel: string; destination: string; resend_after_seconds?: number; expires_in_seconds?: number };
 
-export function AuthScreen({ initial, onAuthenticated }: { initial: Step; onAuthenticated: (user: User) => void }) {
+export function AuthScreen({ initial, initialOtp, onAuthenticated }:
+  { initial: Step; initialOtp: OtpInfo | null; onAuthenticated: (user: User) => void }) {
   const [step, setStep] = useState<Step>(initial);
+  const [otp, setOtp] = useState<OtpInfo | null>(initialOtp);
   const [error, setError] = useState("");
   const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null);
   const [pendingUser, setPendingUser] = useState<User | null>(null);
@@ -47,7 +50,8 @@ export function AuthScreen({ initial, onAuthenticated }: { initial: Step; onAuth
         <li className={step === "login" ? "" : "current"}>Authenticator code</li>
       </ol>
       {error && <p className="error" role="alert">{error}</p>}
-      {step === "login" && <LoginForm onNext={(next) => { setError(""); setStep(next); }} onError={fail} />}
+      {step === "login" && <LoginForm onNext={(next, info) => { setError(""); setOtp(info); setStep(next); }} onError={fail} />}
+      {step === "otp_verify" && otp && <OtpForm info={otp} onDone={finish} onError={fail} />}
       {step === "mfa_enroll" && <EnrollForm onDone={finish} onError={fail} />}
       {step === "mfa_verify" && <VerifyForm onDone={finish} onError={fail} />}
       {step !== "login" && (
@@ -59,14 +63,14 @@ export function AuthScreen({ initial, onAuthenticated }: { initial: Step; onAuth
   );
 }
 
-function LoginForm({ onNext, onError }: { onNext: (s: Step) => void; onError: (e: unknown) => void }) {
+function LoginForm({ onNext, onError }: { onNext: (s: Step, info: OtpInfo | null) => void; onError: (e: unknown) => void }) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   async function submit(event: FormEvent) {
     event.preventDefault();
     try {
-      const result = await api<{ next: Step }>("POST", "/api/auth/login", { username, password });
-      onNext(result.next);
+      const result = await api<{ next: Step } & OtpInfo>("POST", "/api/auth/login", { username, password });
+      onNext(result.next, result.next === "otp_verify" ? result : null);
     } catch (err) {
       onError(err);
     }
@@ -112,6 +116,52 @@ function EnrollForm({ onDone, onError }: { onDone: (r: any) => void; onError: (e
       <p className="muted small">Manual entry key: <code>{enrollment.secret}</code></p>
       <CodeInput value={code} onChange={setCode} />
       <button className="primary">Confirm enrollment</button>
+    </form>
+  );
+}
+
+// [EN] Code sent by email or SMS. [TR] E-posta veya SMS ile gönderilen kod.
+function OtpForm({ info, onDone, onError }: { info: OtpInfo; onDone: (r: any) => void; onError: (e: unknown) => void }) {
+  const [code, setCode] = useState("");
+  const [wait, setWait] = useState(info.resend_after_seconds ?? 30);
+  const [notice, setNotice] = useState("");
+  useEffect(() => {
+    if (wait <= 0) return;
+    const timer = setTimeout(() => setWait(wait - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [wait]);
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    try {
+      onDone(await api("POST", "/api/auth/otp/verify", { code }));
+    } catch (err) {
+      setCode("");
+      onError(err);
+    }
+  }
+  async function resend() {
+    setNotice("");
+    try {
+      const sent = await api("POST", "/api/auth/otp/resend");
+      setWait(sent.resend_after_seconds ?? 30);
+      setNotice(`A new code was sent to ${sent.destination}. The previous code no longer works.`);
+    } catch (err) {
+      const e = err as ApiError;
+      if (e.body?.error?.retry_after_seconds) setWait(e.body.error.retry_after_seconds);
+      onError(err);
+    }
+  }
+  const via = info.channel === "sms" ? "by SMS" : info.channel === "email" ? "by email" : "to the server console";
+  return (
+    <form onSubmit={submit}>
+      <p>We sent a 6-digit code {via} to <strong>{info.destination}</strong>.
+        {info.expires_in_seconds ? ` It is valid for ${Math.round(info.expires_in_seconds / 60)} minutes.` : ""}</p>
+      <label>Login code<CodeInput value={code} onChange={setCode} /></label>
+      {notice && <p className="muted small">{notice}</p>}
+      <button className="primary">Sign in</button>
+      <button type="button" className="link" disabled={wait > 0} onClick={resend}>
+        {wait > 0 ? `Send a new code in ${wait} s` : "Send a new code"}
+      </button>
     </form>
   );
 }

@@ -8,27 +8,29 @@ talk only through the APIs below.
 Browser --HTTPS--> Computer 1 (control_api) --HTTPS + service token + AES-256-GCM--> Computer 2 (distribution)
   dashboard          auth, alerts, XML,                                              intake, targeting, outbox
                      dispatch, audit      <----- status polling (HTTPS) -----        |-- virtual receivers (modeled)
-                                                                                     |-- WSS -> TV / radio / phone clients
-                                                                                     |-- USB serial -> billboard
-                                                                                     '-- HTTPS -> SMS provider (mock today)
+                                                                                     |-- WSS -> billboard / TV / radio browser clients
+                                                                                     '-- HTTP on the LAN -> Android gateway phone -> SMS
+                                                                                         (or USB GSM modem; mock by default)
 ```
 
 ## One run
 
-1. Operator signs in: password -> 5-minute restricted challenge -> TOTP -> rotated full session.
+1. Operator signs in: password -> 5-minute restricted challenge -> one-time code by SMS/email,
+   or TOTP -> rotated full session.
 2. Operator saves a warning. Computer 1 builds the canonical `Alert`, serialises project
    XML, and validates that XML with the XSD and semantic rules.
-3. Preview asks Computer 2 what would happen (cells, receivers, exact SMS and billboard
-   text). It creates nothing.
+3. Preview asks Computer 2 what would happen (cells, receivers, exact SMS text with its
+   encoding and part estimate). It creates nothing.
 4. Launch: Computer 1 stores a dispatch with a run ID and an idempotency key, seals a
    `RunCommand` in an envelope, and posts it with the service token.
 5. Computer 2 checks the service token, authenticates and decrypts the envelope, checks
    freshness, parses and validates the XML again, and inserts the run and the
    accepted-message record in one transaction. Repeats return the stored outcome.
 6. The worker applies the selection rule to the scenario snapshot, records modeled
-   virtual receptions, emits client events, writes billboard frames and queues SMS jobs.
+   virtual receptions, emits client events and queues SMS jobs for recipients mapped to
+   selected, operational cells. Real jobs are polled for gateway status.
 7. Clients display and send receipts. The dashboard polls status through Computer 1.
-8. On expiry or local stop, clients and billboard are cleared and unsent SMS is canceled.
+8. On expiry or local stop, clients are cleared and unsent SMS is canceled.
 
 ## Independent state machines
 
@@ -53,18 +55,20 @@ stop replay: Computer 2 also enforces a 60-second envelope lifetime and records 
 ## Restart behaviour
 
 On start Computer 2 marks any accepted or running run `interrupted`, cancels unsent SMS,
-marks a job caught mid-submission `unknown`, clears client and billboard output, and only
+marks a job caught mid-submission `unknown`, clears client output, and only
 then accepts new runs. Real sending never resumes on its own.
 
 ## APIs
 
-Computer 1: `/api/auth/*`, `/api/alerts`, `/api/alerts/{id}/validate`, `/api/scenario`,
-`/api/runs`, `/api/runs/preview`, `/api/runs/{id}`, `/api/runs/{id}/events`,
-`/api/runs/{id}/stop`, `/api/admin/users`, `/api/admin/users/{id}/mfa-reset`,
-`/api/admin/test-recipients`, `/api/admin/audit`.
+Computer 1: `/api/auth/*` (login, `otp/verify`, `otp/resend`, `mfa/*` for TOTP), `/api/alerts`,
+`/api/alerts/{id}/validate`, `/api/scenario`, `/api/runs`, `/api/runs/preview`, `/api/runs/{id}`,
+`/api/runs/{id}/events`, `/api/runs/{id}/stop`, `/api/runs/{id}/sms-jobs/{job}/observation`,
+`/api/admin/users`, `/api/admin/users/{id}/mfa-reset`, `/api/admin/test-recipients`,
+`/api/admin/sms-gateway`, `/api/admin/audit`.
 
 Computer 2: `/internal/runs`, `/internal/runs/{id}/stop`, `/internal/runs/{id}/status`,
-`/internal/scenarios/{id}`, `/internal/targeting/preview`, `/internal/sms-recipients`
+`/internal/scenarios/{id}`, `/internal/targeting/preview`, `/internal/sms-recipients`,
+`/internal/runs/{id}/sms-jobs/{job}/observation`, `/internal/sms-gateway/check`
 (all need the service token); `WSS /clients/events`, `POST /clients/receipts` (receiver
 token); `/client/` (receiver page).
 

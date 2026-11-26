@@ -18,7 +18,11 @@ python3 -m venv .venv
 cd apps/dashboard && npm install && npm run build
 ```
 
-For the real billboard (serial transport) also install `pip install -e ".[billboard]"`.
+For the USB GSM modem SMS option also install `pip install -e ".[modem]"`.
+
+Simulation parameters (second-factor method, SMS dispatcher and limits, billboard slides,
+timeouts) live in `config/simulation.yaml`. Secrets and machine-specific values live in the
+`.env.*` files created below.
 
 ## 2. Secrets and certificates
 
@@ -76,36 +80,46 @@ On Computer 1 (environment variables from `.env.control` must be loaded):
 set -a; . ./.env.control; set +a; .venv/bin/python -m control_api.cli create-admin --username <name>
 ```
 
-Open the dashboard, sign in with the password, scan the QR code with any TOTP
-authenticator app, enter the code, and save the recovery codes. Further accounts are
-created under **Administration**; each enrolls its own authenticator at first login.
+The second factor is chosen with `auth.mfa_method` in `config/simulation.yaml`:
+
+* `totp` (default, works offline): sign in with the password, scan the QR code with any
+  authenticator app, enter the code, save the recovery codes.
+* `sms`: the code is sent by the SMS gateway phone (see [SMS_GATEWAY.md](SMS_GATEWAY.md)).
+  Create the administrator with `--phone +90…`; that phone must not be the gateway phone.
+  Put the gateway credentials in `.env.control` as well.
+* `email`: the code is sent by SMTP (`auth.email` in the YAML file, `CBS_SMTP_USERNAME` and
+  `CBS_SMTP_PASSWORD` in `.env.control`; for Gmail use an app password). Needs Internet on
+  Computer 1. Create the administrator with `--email`.
+
+Further accounts are created under **Administration**, with the email or phone the method needs.
 
 ## 5. Receivers
 
-Issue one token per TV, radio or phone view on Computer 2:
+Issue one token per billboard, TV or radio screen on Computer 2:
 
 ```bash
 set -a; . ./.env.distribution; set +a; .venv/bin/python -m distribution.cli enroll-client --receiver TV-1
 ```
 
-Receivers in the default scenario: `TV-1`, `RADIO-1`, `PHONE-1`. Open
-`https://<C2>:9443/client/` on the device, paste the token and press **Connect and enable
-media** (browsers only allow sound after a deliberate action). Optional local media goes
-in `media/` (see `media/README.md`).
+Receivers in the default scenario: `BILLBOARD-1`, `TV-1`, `RADIO-1`. Open
+`https://<C2>:9443/client/` in a browser, paste the token and press **Connect and enable
+media** (browsers only allow sound after a deliberate action). The page can be shown on any
+screen on the LAN, including Computer 1's. Optional local media goes in `media/` (see
+`media/README.md`).
 
-## 6. Billboard
+## 6. Software billboard
 
-Default is `CBS_BILLBOARD_TRANSPORT=mock`, which needs no hardware and reports the
-evidence level `mock transport`. For hardware set `CBS_BILLBOARD_TRANSPORT=serial`,
-`CBS_BILLBOARD_PORT` and `CBS_BILLBOARD_BAUD`. The serial path is untested; see
-`firmware/billboard/README.md`.
+The billboard is the same client page with the `BILLBOARD-1` token. It rotates the normal
+signage slides from `clients.billboard` in `config/simulation.yaml` and switches to a
+full-screen warning. Put it full screen (F11) on whichever monitor plays the billboard.
 
 ## 7. SMS
 
 Mock mode is the default everywhere. Add the consenting test phone under
-**Administration -> SMS test recipients**. Real SMS additionally needs a provider adapter
-(not written yet), `CBS_SMS_REAL_ENABLED=1` on Computer 2, an allowlisted recipient, and
-the operator's explicit confirmation for each run. See `docs/STATUS.md`.
+**Administration -> Test recipients** and map it to a simulated cell. Real SMS goes through
+an Android phone running *SMS Gateway for Android* (or a USB GSM modem): follow
+[SMS_GATEWAY.md](SMS_GATEWAY.md). It also needs `sms.real_enabled: true`, an allowlisted
+recipient and the operator's confirmation for each run.
 
 ## 8. Backup
 

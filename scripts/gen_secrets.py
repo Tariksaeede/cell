@@ -50,6 +50,9 @@ def main() -> int:
         f"CBS_PAYLOAD_KEY={payload_key}\n"
         f"CBS_SERVICE_TOKEN={service_token}\n"
         f"CBS_TOTP_ENC_KEY={key()}\n"
+        "# [EN] Only if auth.mfa_method is email / sms in config/simulation.yaml. [TR] Yalnızca mfa_method email / sms ise.\n"
+        "CBS_SMTP_USERNAME=\nCBS_SMTP_PASSWORD=\n"
+        "CBS_SMS_GATEWAY_USERNAME=\nCBS_SMS_GATEWAY_PASSWORD=\n"
     )
     distribution.write_text(
         "# Computer 2 (distribution). Generated locally; never commit or share.\n"
@@ -60,10 +63,11 @@ def main() -> int:
         "CBS_PAYLOAD_KEY_ID=k1\n"
         f"CBS_PAYLOAD_KEY={payload_key}\n"
         f"CBS_SERVICE_TOKEN={service_token}\n"
-        "# Real SMS stays off until a provider adapter exists and you enable it deliberately.\n"
-        "CBS_SMS_REAL_ENABLED=0\n"
-        "CBS_BILLBOARD_TRANSPORT=mock\n"
-        "# CBS_BILLBOARD_TRANSPORT=serial\n# CBS_BILLBOARD_PORT=/dev/ttyACM0\n# CBS_BILLBOARD_BAUD=9600\n"
+        "# [EN] Credentials shown in the SMS Gateway app under Local Server. Real SMS itself is switched\n"
+        "#      on in config/simulation.yaml (sms.dispatcher, sms.real_enabled).\n"
+        "# [TR] SMS Gateway uygulamasında Local Server altında görünen kimlik bilgileri. Gerçek SMS\n"
+        "#      config/simulation.yaml içinde açılır (sms.dispatcher, sms.real_enabled).\n"
+        "CBS_SMS_GATEWAY_USERNAME=\nCBS_SMS_GATEWAY_PASSWORD=\n"
     )
     for path in (control, distribution):
         os.chmod(path, 0o600)

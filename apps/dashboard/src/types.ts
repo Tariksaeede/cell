@@ -38,14 +38,16 @@ export interface Preview {
   metrics: Record<string, any>;
   sms: null | {
     mode: string;
+    dispatcher: string | null;
     real_available: boolean;
     real_unavailable_reason: string | null;
     body: string;
     length: number;
     shortened: boolean;
-    recipients: { label: string; recipient: string; receiver_id: string; eligible: boolean }[];
+    transliterated: boolean;
+    encoding: { encoding: string; units: number; segments: number; per_segment: number; non_gsm_characters: string[] };
+    recipients: { label: string; recipient: string; cell_id: string; eligible: boolean; reason: string }[];
   };
-  billboard: null | { text: string; shortened: boolean; replaced_characters: boolean };
   warnings: { channel: string | null; code: string }[];
 }
 
@@ -66,14 +68,17 @@ export interface RunStatus {
     ended_at: string | null;
   };
   deliveries: { channel: string; target_id: string; state: string; evidence: string | null; error_code: string | null }[];
-  sms_jobs: { recipient: string; label: string; mode: string; state: string; provider_message_id: string | null; error_code: string | null; needs_review: boolean }[];
+  sms_jobs: {
+    job_id: string; recipient: string; label: string; cell_id: string; mode: string; dispatcher: string | null;
+    state: string; raw_status: string | null; provider_message_id: string | null; error_code: string | null;
+    needs_review: boolean; submitted_at: string | null; observed_at: string | null; observation_note: string | null;
+  }[];
   events: { sequence: number; at: string; source: string; channel: string | null; receiver_id: string | null; event_type: string; status: string; error_code: string | null; duration_ms: number | null }[];
 }
 
 export const CHANNELS: { id: string; label: string }[] = [
   { id: "virtual_mobile", label: "Virtual mobile receivers" },
-  { id: "mobile_app", label: "Phone app (Wi-Fi)" },
-  { id: "billboard", label: "Billboard" },
+  { id: "billboard", label: "Software billboard" },
   { id: "tv", label: "TV overlay" },
   { id: "radio", label: "Radio interruption" },
   { id: "sms", label: "SMS to test phone" },

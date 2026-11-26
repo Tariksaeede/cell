@@ -92,3 +92,6 @@ th, td { padding: 4px 6px; border-bottom: 1px solid var(--line); vertical-align:
 .swatch { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: -8px; border: 1px solid var(--muted); }
 .swatch.operational { background: var(--cell-on); border-color: var(--accent); } .swatch.outage { background: var(--cell-out); border-color: var(--bad); }
 .swatch.target { background: var(--target); opacity: 0.6; border-color: var(--target); } .swatch.hit { background: var(--ok); border-color: var(--ok); border-radius: 50%; }
+.sms-job { border-top: 1px dashed var(--line); padding-top: 6px; margin-top: 6px; }
+.observe { display: grid; gap: 6px; grid-template-columns: 1fr; margin-top: 4px; }
+.observe input { margin-top: 0; }

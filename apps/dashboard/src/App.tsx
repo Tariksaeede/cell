@@ -5,11 +5,12 @@ import { AuthScreen } from "./Auth";
 import type { User } from "./types";
 import { Workspace } from "./Workspace";
 
-type AuthState = "loading" | "login" | "mfa_enroll" | "mfa_verify" | "authenticated";
+type AuthState = "loading" | "login" | "mfa_enroll" | "mfa_verify" | "otp_verify" | "authenticated";
 
 export function App() {
   const [state, setState] = useState<AuthState>("loading");
   const [user, setUser] = useState<User | null>(null);
+  const [otpInfo, setOtpInfo] = useState<{ channel: string; destination: string } | null>(null);
   const [tab, setTab] = useState<"operate" | "admin">("operate");
 
   useEffect(() => {
@@ -19,6 +20,7 @@ export function App() {
           setCsrfToken(me.csrf_token);
           setUser(me.user);
         }
+        if (me.state === "otp_verify") setOtpInfo({ channel: me.channel, destination: me.destination });
         setState(me.state);
       })
       .catch(() => setState("login"));
@@ -34,7 +36,8 @@ export function App() {
 
   if (state === "loading") return <p className="muted center">Loading…</p>;
   if (state !== "authenticated" || !user) {
-    return <AuthScreen initial={state === "authenticated" ? "login" : state} onAuthenticated={(u) => { setUser(u); setState("authenticated"); }} />;
+    return <AuthScreen initial={state === "authenticated" ? "login" : state} initialOtp={otpInfo}
+      onAuthenticated={(u) => { setUser(u); setState("authenticated"); }} />;
   }
   const isAdmin = user.role === "administrator";
   return (

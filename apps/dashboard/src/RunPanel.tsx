@@ -141,13 +141,21 @@ export function RunPanel({ alert, scenario, onApiError, onPreview, onStatus }: P
                   <li key={channel}>{channel}: {c.eligible.length} eligible{c.missed_by_outage.length > 0 && `, ${c.missed_by_outage.length} missed by outage`}</li>
                 ))}
               </ul>
-              {preview.billboard && <p className="small">Billboard text{preview.billboard.shortened && " (shortened)"}: <code>{preview.billboard.text}</code></p>}
               {preview.sms && (
                 <div className={preview.sms.mode === "real" ? "sms real" : "sms"}>
                   <p><span className={`badge ${preview.sms.mode === "real" ? "rejected" : "valid"}`}>{preview.sms.mode === "real" ? "REAL SMS" : "MOCK SMS"}</span>
-                    {" "}to {preview.sms.recipients.filter((r) => r.eligible).map((r) => r.recipient).join(", ") || "no eligible recipient"}</p>
+                    {" "}to {preview.sms.recipients.filter((r) => r.eligible).map((r) => `${r.recipient} (cell ${r.cell_id})`).join(", ") || "no eligible recipient"}
+                    {preview.sms.mode === "real" && preview.sms.dispatcher && <span className="muted small"> via {preview.sms.dispatcher.replace(/_/g, " ")}</span>}</p>
                   <pre>{preview.sms.body}</pre>
-                  <p className="muted small">{preview.sms.length} characters{preview.sms.shortened && " · instruction was shortened"}</p>
+                  <p className="muted small">
+                    {preview.sms.length} characters · {preview.sms.encoding.encoding} · {preview.sms.encoding.segments} SMS part{preview.sms.encoding.segments === 1 ? "" : "s"} (estimate)
+                    {preview.sms.transliterated && " · Turkish letters transliterated"}
+                    {preview.sms.shortened && " · instruction was shortened"}
+                  </p>
+                  {preview.sms.recipients.filter((r) => !r.eligible).length > 0 && (
+                    <p className="muted small">Not messaged: {preview.sms.recipients.filter((r) => !r.eligible)
+                      .map((r) => `${r.recipient} (cell ${r.cell_id}: ${r.reason.replace(/_/g, " ")})`).join(", ")}</p>
+                  )}
                   {preview.sms.mode === "real" && !preview.sms.real_available && <p className="error">Real SMS is unavailable: {preview.sms.real_unavailable_reason}</p>}
                   {preview.sms.mode === "real" && preview.sms.real_available && (
                     <label className="check"><input type="checkbox" checked={confirmReal} onChange={(e) => setConfirmReal(e.target.checked)} />
@@ -190,11 +198,8 @@ export function RunPanel({ alert, scenario, onApiError, onPreview, onStatus }: P
                   ))}
                 </tbody>
               </table>
-              {status.status!.sms_jobs.map((j, i) => (
-                <p key={i} className="small">SMS to {j.recipient}: <strong>{j.state}</strong> ({j.mode})
-                  {j.provider_message_id && ` · provider ID ${j.provider_message_id}`}
-                  {j.needs_review && " · needs operator review; not resent automatically"}
-                  {j.mode === "real" && " · provider status is not proof of receipt; record what the phone shows"}</p>
+              {status.status!.sms_jobs.map((j) => (
+                <SmsJobLine key={j.job_id} runId={runId} job={j} onApiError={onApiError} />
               ))}
               <details>
                 <summary>Event log ({status.status!.events.length})</summary>
@@ -209,6 +214,46 @@ export function RunPanel({ alert, scenario, onApiError, onPreview, onStatus }: P
         </div>
       )}
     </section>
+  );
+}
+
+// [EN] One SMS job, with manual observation for real messages (strongest SMS evidence).
+// [TR] Tek SMS işi; gerçek mesajlar için elle gözlem kaydı (en güçlü SMS kanıtı).
+function SmsJobLine({ runId, job, onApiError }: { runId: string; job: RunStatus["sms_jobs"][number]; onApiError: (e: unknown) => void }) {
+  const [time, setTime] = useState("");
+  const [note, setNote] = useState("");
+  const [error, setError] = useState("");
+  const submitted = !["pending", "submitting", "failed", "canceled-before-submit", "mock"].includes(job.state);
+  async function record() {
+    setError("");
+    // The operator types local time HH:MM:SS; convert to UTC on today's date.
+    const [h, m, s] = time.split(":").map(Number);
+    const local = new Date();
+    local.setHours(h, m, s || 0, 0);
+    try {
+      await api("POST", `/api/runs/${runId}/sms-jobs/${job.job_id}/observation`,
+        { observed_at: local.toISOString().replace(/\.\d{3}Z$/, "Z"), note });
+    } catch (err) {
+      setError((err as ApiError).message);
+      onApiError(err);
+    }
+  }
+  return (
+    <div className="small sms-job">
+      <p>SMS to {job.recipient} (cell {job.cell_id}): <strong>{job.state}</strong> ({job.mode}{job.dispatcher && job.mode === "real" ? `, ${job.dispatcher.replace(/_/g, " ")}` : ""})
+        {job.raw_status && job.mode === "real" && <span className="muted"> · gateway says “{job.raw_status}”</span>}
+        {job.needs_review && " · needs operator review; not resent automatically"}</p>
+      {job.mode === "real" && job.observed_at && <p>Seen on the phone at {new Date(job.observed_at).toLocaleTimeString()} {job.observation_note && `· ${job.observation_note}`}</p>}
+      {job.mode === "real" && !job.observed_at && submitted && (
+        <div className="observe">
+          <span className="muted">Gateway status is not proof of receipt. When the SMS appears on the phone, record it:</span>
+          <input type="time" step={1} value={time} onChange={(e) => setTime(e.target.value)} aria-label="Time seen on the phone" />
+          <input placeholder="Note (which phone, what it showed)" value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} />
+          <button disabled={!time} onClick={record}>Record observation</button>
+          {error && <span className="error">{error}</span>}
+        </div>
+      )}
+    </div>
   );
 }
 

@@ -1,34 +1,41 @@
 # Integrated Cell Broadcasting System for Emergency Communication
 
-Laboratory prototype for the CSE 496 graduation project (Gebze Technical University).
-An authorised operator signs in with two factors, enters a **test** warning and a target
-area, and starts a simulation. Computer 1 validates the warning, builds project XML and
-sends it encrypted to Computer 2, which selects simulated cells and drives the outputs.
+CSE 496 graduation project, Gebze Technical University · Burak Kurtaran, Tarik Saeede ·
+Advisor: Prof. Dr. Hasari Çelebi
 
-> This is a classroom simulation. It is not connected to any operator Cell Broadcast
-> network, it is not CAP-compliant (the XML is a CAP-inspired project profile), and it
-> cannot make an ordinary phone receive a genuine Cell Broadcast warning.
+[EN](#en) · [TR](#tr)
 
-## What exists today
+---
+
+<a id="en"></a>
+## EN
+
+A laboratory prototype. An authorised operator signs in with two factors, enters a **test**
+warning and a target area, and starts a simulation. Computer 1 validates the warning,
+builds project XML and sends it encrypted (AES-256-GCM) to Computer 2, which selects
+simulated cells and drives the outputs: software billboard, TV, radio, virtual mobile
+receivers, and a real SMS sent through an Android phone acting as SMS gateway.
+
+> This is a classroom simulation. It is not connected to an operator Cell Broadcast network,
+> and its XML is a CAP-inspired project profile, not CAP 1.2.
+
+### Where things stand
 
 | Area | State |
 |------|-------|
-| Password + TOTP login, roles, sessions, CSRF, audit (FR-01, FR-02) | Implemented and tested |
-| Alert entry, project XML + XSD, validation, history (FR-03, FR-04) | Implemented and tested |
-| Synthetic cells, geographic selection, outages, metrics (FR-05, FR-06) | Implemented and tested |
-| AES-256-GCM transfer, replay and tamper rejection, idempotency (FR-07, FR-13) | Implemented and tested |
-| Virtual receivers (FR-08) | Implemented and tested |
-| TV / radio browser client, interim phone view (FR-08, FR-10) | Implemented; TV checked in a browser, radio audio and a real phone not yet checked |
-| Billboard adapter and frame protocol (FR-09) | Implemented against a **mock transport only**; no firmware, no hardware |
-| SMS outbox with mock gateway (FR-11) | Implemented and tested |
-| **Real** SMS (FR-11) | **Not implemented**: no provider chosen, no real SMS has been sent |
-| Android app (FR-08) | Not started |
-| Experiments and measurements (FR-12) | Logs and metrics exist; the 100-alert / 20-trial / 10-trial experiments have **not** been run |
+| Two-factor login: code by SMS or email, or authenticator app | Done, tested |
+| Alert entry, XML + XSD, two-stage validation | Done for the current schema; CAP v2 structure pending |
+| Synthetic cells, selection, outages, metrics | Done on a local grid; Marmara WGS84 topology pending |
+| AES-256-GCM transfer, replay and tamper rejection | Done, tested |
+| Software billboard, TV, radio browser clients | Done; billboard and TV checked in a browser |
+| SMS: mock, Android phone gateway, USB GSM modem | Implemented and tested against imitations; **real phone not tried yet** |
+| Turkey maps, hazard presets, hazard-physics outages, settings panel | Not started, see [docs/SPEC_GAP.md](docs/SPEC_GAP.md) |
 
-Details, test evidence and the list of things that need your input: [docs/STATUS.md](docs/STATUS.md).
-Known limitations: [docs/LIMITATIONS.md](docs/LIMITATIONS.md). Setup: [docs/SETUP.md](docs/SETUP.md).
+Read next: [docs/STATUS.md](docs/STATUS.md) · [docs/SMS_GATEWAY.md](docs/SMS_GATEWAY.md) ·
+[docs/SETUP.md](docs/SETUP.md) · [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) ·
+[docs/LIMITATIONS.md](docs/LIMITATIONS.md)
 
-## Quick start on one machine
+### Quick start (one machine, tests)
 
 ```bash
 python3 -m venv .venv
@@ -42,19 +49,67 @@ python3 -m venv .venv
 .venv/bin/python -m pytest
 ```
 
-To run the two backends and the dashboard, follow [docs/SETUP.md](docs/SETUP.md).
+### Layout
 
-## Layout
+| Folder | Role |
+|--------|------|
+| `apps/control_api/` | Computer 1: login, alerts, XML, dispatch, audit |
+| `apps/distribution/` | Computer 2: intake, targeting, client fan-out, SMS outbox, client page |
+| `apps/dashboard/` | Operator web interface (React + TypeScript), served by Computer 1 |
+| `packages/contracts/` | Shared alert model, XSD, envelope, commands, config loader |
+| `packages/sms/` | SMS dispatchers (mock, Android gateway, GSM modem), GSM-7 tools |
+| `config/` | `simulation.yaml`: every tunable simulation parameter |
+| `scenarios/` | Synthetic topology and expected-result fixtures |
+| `scripts/` | Secret and certificate generation, launcher |
+| `tests/` | Automated tests |
+| `docs/` | Status, setup, SMS guide, architecture, limitations, spec gap |
 
-```
-apps/control_api/     Computer 1: auth, alerts, XML, dispatch, audit
-apps/distribution/    Computer 2: intake, targeting, adapters, SMS outbox, receiver client page
-apps/dashboard/       React + TypeScript operator interface (served by Computer 1)
-apps/mobile_android/  Placeholder: Android app not started
-firmware/billboard/   Placeholder: frame protocol documented, firmware not written
-packages/contracts/   Alert model, XSD, envelope, commands, event vocabulary
-scenarios/            Synthetic topology and the six GEO fixtures
-scripts/              Secret generation, local CA, launcher
-tests/                AUTH, AUTHZ, XML, GEO, CRYPTO, CLIENT, BILLBOARD, SMS, WORKFLOW
-docs/                 Status, setup, architecture, limitations
-```
+Every folder above has its own README in English and Turkish.
+
+---
+
+<a id="tr"></a>
+## TR
+
+Bir laboratuvar prototipi. Yetkili operatör iki faktörle giriş yapar, bir **test** uyarısı ve
+hedef alan girer, simülasyonu başlatır. Bilgisayar 1 uyarıyı doğrular, proje XML'ini
+oluşturur ve şifreli olarak (AES-256-GCM) Bilgisayar 2'ye gönderir. Bilgisayar 2 simüle
+hücreleri seçer ve çıktıları yönetir: yazılım tabelası, TV, radyo, sanal mobil alıcılar ve SMS
+ağ geçidi olarak çalışan bir Android telefon üzerinden gönderilen gerçek SMS.
+
+> Bu bir sınıf simülasyonudur. Bir operatörün Hücre Yayını ağına bağlı değildir; XML'i CAP
+> 1.2 değil, CAP'ten esinlenen bir proje profilidir.
+
+### Mevcut durum
+
+| Alan | Durum |
+|------|-------|
+| İki faktörlü giriş: SMS veya e-posta kodu ya da doğrulayıcı uygulama | Tamam, test edildi |
+| Uyarı girişi, XML + XSD, iki aşamalı doğrulama | Mevcut şema için tamam; CAP v2 yapısı bekliyor |
+| Simüle hücreler, seçim, kesintiler, metrikler | Yerel ızgarada tamam; Marmara WGS84 topolojisi bekliyor |
+| AES-256-GCM aktarım, tekrar ve kurcalama reddi | Tamam, test edildi |
+| Yazılım tabelası, TV, radyo tarayıcı istemcileri | Tamam; tabela ve TV tarayıcıda denendi |
+| SMS: mock, Android telefon ağ geçidi, USB GSM modem | Kodlandı, taklitlere karşı test edildi; **gerçek telefonla henüz denenmedi** |
+| Türkiye haritaları, afet ön ayarları, afet fiziği kesintileri, ayar paneli | Başlanmadı, bkz. [docs/SPEC_GAP.md](docs/SPEC_GAP.md) |
+
+Sonra okuyun: [docs/STATUS.md](docs/STATUS.md) · [docs/SMS_GATEWAY.md](docs/SMS_GATEWAY.md) ·
+[docs/SETUP.md](docs/SETUP.md)
+
+Hızlı başlangıç için yukarıdaki üç komutu sırayla çalıştırın (sanal ortam, kurulum, testler).
+
+### Klasörler
+
+| Klasör | Görevi |
+|--------|--------|
+| `apps/control_api/` | Bilgisayar 1: giriş, uyarılar, XML, gönderim, denetim kaydı |
+| `apps/distribution/` | Bilgisayar 2: alım, hedefleme, istemcilere dağıtım, SMS giden kutusu, istemci sayfası |
+| `apps/dashboard/` | Operatör web arayüzü (React + TypeScript), Bilgisayar 1 sunar |
+| `packages/contracts/` | Ortak uyarı modeli, XSD, zarf, komutlar, ayar okuyucu |
+| `packages/sms/` | SMS göndericileri (mock, Android ağ geçidi, GSM modem), GSM-7 araçları |
+| `config/` | `simulation.yaml`: ayarlanabilir tüm simülasyon parametreleri |
+| `scenarios/` | Sentetik topoloji ve beklenen sonuç dosyaları |
+| `scripts/` | Gizli anahtar ve sertifika üretimi, başlatıcı |
+| `tests/` | Otomatik testler |
+| `docs/` | Durum, kurulum, SMS rehberi, mimari, sınırlamalar, şartname karşılaştırması |
+
+Yukarıdaki her klasörün İngilizce ve Türkçe kendi README dosyası vardır.

@@ -19,11 +19,10 @@ Status screens deliberately distinguish what was actually observed:
 |----------|---------|
 | `modeled` | The simulator decided a virtual receiver would receive. Nothing was displayed anywhere. |
 | `app receipt` | A receiver client reported that it painted the warning. Not proof a person read it. |
-| `mock transport` | Billboard frames were recorded in memory. No hardware involved. |
-| `serial write` | Bytes were written to the serial port; nothing acknowledged them. |
-| `firmware ack` | The controller acknowledged the frame. Not proof the display lit up. |
 | `mock gateway` | The SMS was recorded locally. No message left the lab. |
-| `provider accepted / sent / delivered` | What an SMS provider reported. Not proof of receipt on the phone. |
+| `gateway accepted` | The gateway phone queued the SMS. It has not left the SIM yet. |
+| `provider sent / delivered` | What the gateway phone reported from the network. Not proof a person saw it. |
+| `manual observation` | A person recorded the time the SMS appeared on the test phone. |
 
 Manual observation of the phone's SMS app is a separate fact and must be recorded by hand.
 
